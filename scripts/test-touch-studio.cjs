@@ -658,6 +658,7 @@ async function deliveryStudio(browser,origin) {
         b.getBoundingClientRect().bottom<=document.querySelector('#outputViewer').getBoundingClientRect().bottom));
       assert(await page.locator('#outputViewer').evaluate(v=>v.scrollWidth<=v.clientWidth+1));
       assert.equal(await page.locator('#outputViewer .run-origin').isVisible(),false);
+      assert.equal(await page.locator('.delivery-review').count(),0);
       assert.equal(await page.locator('html').getAttribute('data-studio-theme'),theme);
       assert.doesNotMatch(await page.locator('#outputViewer').innerText(),/run-[a-z0-9]+-/);
       if(process.env.WORKCRAFT_CAPTURES)await page.locator('#outputStudio').screenshot({path:join(process.env.WORKCRAFT_CAPTURES,type+width+'.png')});
@@ -702,6 +703,100 @@ async function deliveryStudio(browser,origin) {
   }finally{await context.close();}
 }
 
+async function reviewedDelivery(browser,origin) {
+  const context=await browser.newContext({serviceWorkers:'block'});
+  const page=await context.newPage();
+  page.setDefaultTimeout(9000);
+  const heading='기획팀은 새 양식 초안을 작성합니다.';
+  let scenario;
+  try{
+    await context.route('https://mock-llm.invalid/v1/chat/completions',async route=>{
+      const prompt=route.request().postDataJSON().messages.at(-1).content;
+      const source=['match','issues'].includes(scenario)?JSON.parse(prompt.split('\n').at(-1)).citationSources[0].sourceId:'unknown-source';
+      const cite=(quote,sourceId=source)=>'WC-CITE '+JSON.stringify({sourceId,quote});
+      const lines=scenario==='match'?[cite(heading)]:scenario==='issues'?
+        [cite('원문에서 발견되지 않는 인용'),cite(heading,'unknown-source'),...Array.from({length:40},()=>cite(heading))]:scenario==='unchecked'?[cite(heading)]:[];
+      await route.fulfill({json:{choices:[{message:{content:['모의 검토 본문',...lines].join('\n')},finish_reason:scenario==='partial'?'length':'stop'}]}});
+    });
+    async function open(name,steps,viewport,theme='light'){
+      await page.setViewportSize(viewport);
+      await page.addInitScript(({name,steps,theme})=>{
+        if(location.search!=='?'+name)return;
+        localStorage.setItem('workcraft.pipeline.v3',JSON.stringify({last:{name:'결과 검토',steps}}));
+        localStorage.setItem('workcraft.studio.v1',JSON.stringify({theme}));
+        localStorage.setItem('workcraft.llm.v3',JSON.stringify({baseUrl:'https://mock-llm.invalid/v1',model:'mock-model',apiMode:'chat'}));
+      },{name,steps,theme});
+      await page.goto(origin+'/?'+name);
+      if(name==='routes'){
+        const output=page.locator('.sketch-node').filter({has:page.getByText('TXT 파일 출력',{exact:true})}).first();
+        await output.locator('.node-select').press('Shift+F10');
+        await page.locator('#cardActionMenu [data-card-action="settings"]').click();
+        await page.locator('#cfg_outputTitle').fill('문단 결과');
+        await page.locator('#returnToCard').click();
+      }
+      await page.locator('#runBtn').click();
+      await page.locator('#cfg_text').fill(name==='routes'?'첫 번째 문단\n\n두 번째 문단':heading);
+      await page.locator('#continueRun').click();
+    }
+    const pdf=['txt_pdf','out_pdf'];
+    for(const name of ['match','issues','plain','unchecked','partial']){
+      scenario=name;
+      const steps=name==='partial'?['in_keyboard',{card:'branch',config:{mode:'all'},branches:[
+        {name:'배포용 PDF',steps:pdf},{name:'검토 경로',steps:['llm_summary','out_screen']}
+      ]}]:['in_keyboard',['plain','unchecked'].includes(name)?'llm_translate':'llm_summary',...(name==='plain'?pdf:['out_screen'])];
+      await open(name,steps,name==='match'?{width:1440,height:900}:{width:390,height:844},name==='issues'?'dark':'light');
+      await page.locator('#sourceAcknowledgement').check();
+      await page.locator('#confirmSourcesBtn').click();
+      await page.locator('#outputStudio').waitFor();
+      if(name==='partial')await page.locator('#outputChoices').selectOption({index:1});
+      const review=page.locator('.delivery-review');
+      await review.waitFor();
+      assert.match(await review.innerText(),/AI 초안.*사람 검토 필요/);
+      assert.match(await review.innerText(),/법률적·기술적 판단/);
+      if(name==='match')assert.match(await review.innerText(),/문구 일치 1건/);
+      if(name==='issues'){
+        assert.match(await review.innerText(),/해당 문구 없음/);
+        assert.match(await review.innerText(),/자료 ID 없음/);
+        assert.match(await review.innerText(),/검사 한도 초과/);
+        assert.equal(await page.locator('#outputViewer details.run-sources').first().getAttribute('open'),null);
+        if(process.env.WORKCRAFT_CAPTURES)await page.locator('#outputStudio').screenshot({path:join(process.env.WORKCRAFT_CAPTURES,'citation-mobile.png')});
+      }
+      if(name==='unchecked')assert.match(await review.innerText(),/이 카드에서 검사하지 않음/);
+      if(name==='plain')assert.match(await review.innerText(),/구조화 인용 없음/);
+      if(name==='partial'){
+        assert.match(await page.locator('.delivery-hero').innerText(),/미완료/);
+        await page.locator('#outputChoices').selectOption({label:(await page.locator('#outputChoices option').allTextContents()).find(label=>label.includes('배포용 PDF'))});
+        const event=page.waitForEvent('download');
+        await page.locator('#downloadStep').click();
+        const file=await event;
+        assert.match(file.suggestedFilename(),/확인사항\.zip$/);
+        const bytes=await readFile(await file.path());
+        assert.equal(bytes.toString('ascii',0,2),'PK');
+        assert(bytes.includes(Buffer.from('EXTRACTION_WARNINGS.txt')));
+      }
+    }
+    await open('routes',['in_keyboard',{card:'branch',config:{mode:'all'},branches:[
+      {name:'문단 나누기',steps:[{card:'loop',config:{mode:'items',separator:'paragraph'},children:[{card:'out_txt',config:{outputTitle:'문단 결과'}}]}]},
+      {name:'전체 자료',steps:['out_txt']}
+    ]}],{width:800,height:600},'dark');
+    await page.locator('#outputStudio').waitFor();
+    const options=page.locator('#outputChoices option');
+    assert.equal(await options.count(),3);
+    if(process.env.WORKCRAFT_CAPTURES)await page.locator('#outputStudio').screenshot({path:join(process.env.WORKCRAFT_CAPTURES,'routes-tablet.png')});
+    for(const [route,expected] of [['항목 1회/2회','첫 번째 문단'],['항목 2회/2회','두 번째 문단'],['전체 자료','첫 번째 문단\n\n두 번째 문단']]){
+      const label=(await options.allTextContents()).find(text=>text.includes(route));
+      assert(label&&!label.includes('run-'));
+      if(route.startsWith('항목'))assert.match(label,/문단 결과.*문단 나누기/);
+      await page.locator('#outputChoices').selectOption({label});
+      assert.equal(await page.locator('#outputViewer .preview-text').textContent(),expected);
+      const event=page.waitForEvent('download');
+      await page.locator('#downloadStep').click();
+      assert.equal(await readFile(await (await event).path(),'utf8'),expected);
+    }
+    console.log('Review states, warning ZIP and same-format branch/iteration downloads passed.');
+  }finally{await context.close();}
+}
+
 async function main() {
   llmContract();
   const temporary=await mkdtemp(join(tmpdir(),'workcraft-release-'));
@@ -720,6 +815,7 @@ async function main() {
   });
   const browser=await chromium.launch({executablePath:process.env.WORKCRAFT_CHROMIUM,args:['--no-sandbox']});
   try{
+    await reviewedDelivery(browser,service.origin);
     await deliveryStudio(browser,service.origin);
     await conditionalInputs(browser,service.origin);
     await presentationControls(browser,service.origin);

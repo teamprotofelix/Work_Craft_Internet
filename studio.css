@@ -447,3 +447,26 @@ body:has(.studio-header) { display:flex; flex-direction:column; height:100vh; he
   .pickup .delivery-hero { gap:8px; padding:0 0 12px; }
   #outputStudio .pickup .delivery-primary { min-height:46px; font-size:18px; }
 }
+
+.delivery-review {
+  margin:0 0 8px;
+  padding:10px 14px;
+  background:var(--studio-hover);
+  color:var(--ink);
+  border:1px solid var(--studio-border);
+  border-inline-start:4px solid var(--studio-focus);
+  border-radius:10px;
+  font-size:14px;
+  line-height:1.5;
+}
+.delivery-review p { margin:3px 0 0; }
+.delivery-review p:last-child { color:var(--studio-secondary); }
+.delivery-review p { color:inherit; font-size:inherit; line-height:inherit; }
+@media(max-width:520px) {
+  #outputStudio .studio-modal-head:has(#outputChoices:not([hidden])) {
+    display:grid;
+    grid-template-columns:1fr auto;
+  }
+  #outputChoices:not([hidden]) { grid-column:1 / -1; grid-row:2; width:100%; max-width:none; }
+  #closeOutputStudio { grid-column:2; grid-row:1; }
+}

@@ -37,6 +37,7 @@ function documentSources(...payloads){
  return result;
 }
 function withDocuments(result,...inputs){
+ if(!result.aiDraft&&inputs.some(input=>input?.aiDraft))result={...result,aiDraft:true};
  const sourceDocuments=documentSources(result,...inputs);
  return sourceDocuments.length?{...result,sourceDocuments,sourceIds:[...new Set(sourceDocuments.map(d=>d.sourceId).filter(Boolean))]}:result;
 }
@@ -151,6 +152,18 @@ const citationNote='인용 검사는 해당 자료에서 문구와 위치를 대
 const citationStatus={'text-match':'문구 일치',invalid:'미확인 · 인용 형식 오류','source-unavailable':'미확인 · 자료 ID 없음','location-unavailable':'미확인 · 해당 위치 자료 없음','quote-missing':'미확인 · 해당 문구 없음',ambiguous:'미확인 · 여러 위치에서 발견','recheck-required':'미확인 · 후속 처리에서 추가 또는 변경된 인용','not-checked':'미확인 · 이 카드에서 검사하지 않음','check-limit':'미확인 · 인용 검사 한도 초과'};
 const redactedCitationWarning='가림 처리 이전의 인용 검사 결과를 제외했습니다. 가림 처리된 인용은 미확인입니다.';
 const visibleCitations=review=>review?.entries.slice(0,CITATION_DISPLAY_LIMIT)||[];
+function citationSummary(review){
+ if(!review?.entries.length&&!review?.untracked)return ['구조화 인용 없음 · 미확인'];
+ const counts=new Map();
+ for(const entry of review.entries)counts.set(entry.status,(counts.get(entry.status)||0)+1);
+ // Include inspection limits even when the affected entries are outside the detail preview.
+ const issues=[...counts].filter(([status])=>status!=='text-match')
+  .map(([status,count])=>(citationStatus[status]||'미확인')+' '+count+'건');
+ if(review.untracked)issues.push('인용 검사 한도 초과 '+review.untracked+'건 (기록 생략)');
+ const matched=counts.get('text-match');
+ if(matched)issues.push('문구 일치 '+matched+'건');
+ return issues;
+}
 function citationLines(review){
  if(!review)return [];
  const entries=visibleCitations(review),hidden=review.entries.length-entries.length+review.untracked;
@@ -374,7 +387,7 @@ async function run(card,prev,ctx={},node={card,config:{}},referenceSource=null,m
   const citations=shouldVerify?checkCitations(r.text,candidates,meta):
    card==='llm_redact'?null:citationReview(r.text,meta,()=>({status:'not-checked'}));
   const warnings=r.warnings||[];
-  const result=asText(r.text,r.engine,{usage:r.usage,warnings:card==='llm_redact'&&prev?.citations?[...warnings,redactedCitationWarning]:warnings,...(shouldVerify||citations?.entries.length?{citations}:{}),...(r.complete!==undefined?{complete:r.complete}:{})});
+  const result=asText(r.text,r.engine,{aiDraft:true,usage:r.usage,warnings:card==='llm_redact'&&prev?.citations?[...warnings,redactedCitationWarning]:warnings,...(shouldVerify||citations?.entries.length?{citations}:{}),...(r.complete!==undefined?{complete:r.complete}:{})});
   if(r.complete===false){
    const quality=card.startsWith('quality_');
    const error=emptyResponseError||Error((quality?'심사품질 검토 응답이 중간에 끝나':'이전 LLM의 미완료 결과가 생성되어')+' 후속 실행을 중단했습니다. 부분 결과를 확인하고 출력 토큰·입력 길이를 조정하여 다시 실행하세요.');
@@ -672,6 +685,6 @@ async function execute(nodes,ctx={}){
  }
  const result=await walk(nodes,null,'작업');return {result,outputs,executions,runId,status:observedPartial?'partial':'completed',completedOperations};
 }
-const api={LIMITS,validate,run,execute,flatten,parseCSV,extractClaims,review,splitItems,documentMeta,documentSources,downloadText,checkCitations,citationLines,visibleCitations,evidenceLocations,newRunId,digestText,classifyRunError,estimateOperations,createExecutionTrace,observeExecution,executionLocation,executionProgress};root.WCEngine=api;
+const api={LIMITS,validate,run,execute,flatten,parseCSV,extractClaims,review,splitItems,documentMeta,documentSources,downloadText,checkCitations,citationSummary,citationLines,visibleCitations,evidenceLocations,newRunId,digestText,classifyRunError,estimateOperations,createExecutionTrace,observeExecution,executionLocation,executionProgress};root.WCEngine=api;
 if(typeof module==='object'&&module.exports)module.exports=api;
 })(typeof window!=='undefined'?window:globalThis);

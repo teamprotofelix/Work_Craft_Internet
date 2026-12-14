@@ -1548,7 +1548,10 @@
     choices.hidden=entries.length<2;
     choices.replaceChildren(...entries.map((item,index)=>{
       const label=item.title|| (isScreenResult(item)?'화면 결과':'파일');
-      const option=new Option((index+1)+' / '+entries.length+' · '+label+' · '+outputType(item.r),item.id);
+      const path=item.path?.replace(/^작업(?: \/ |$)/,'').replace(/(항목|반복) (\d+) \/ (\d+)/g,'$1 $2회/$3회');
+      const shorten=(value,limit)=>value.length>limit?value.slice(0,limit-1)+'…':value;
+      const labelParts=[String(index+1),shorten(label,24),path&&shorten(path,36),outputType(item.r)].filter(Boolean);
+      const option=new Option(labelParts.join(' · '),item.id);
       option.dataset.outputId=item.id;
       return option;
     }));
@@ -1585,11 +1588,15 @@
       '<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>'+
       (payload.diagnosticOnly?'진단 받기':packaged?'원본과 추출 안내 ZIP':complete?'파일 받기':'미완료 결과 받기')+'</button>';
     const copy=payload.text?'<button id="copyOutput" class="'+(screen?'delivery-primary':'quiet')+'">결과 복사</button>':'';
-    const badge='<div class="delivery-name"><b>'+esc(outputType(payload))+(packaged?' · ZIP':'')+'</b><span title="'+esc(name)+'">'+esc(label)+'</span></div>';
+    const badge='<div class="delivery-name"><b>'+esc(outputType(payload))+(packaged?' · ZIP':'')+'</b><span title="'+esc(label)+'">'+esc(label)+'</span></div>';
+    const draft=payload.aiDraft||payload.citations||payload.diagnosticOnly
+      ?'<aside class="delivery-review" aria-label="AI 초안 검토 상태"><strong>AI 초안 · 사람 검토 필요</strong>'+
+        '<p>'+WCEngine.citationSummary(payload.citations).map(esc).join(' · ')+'</p>'+
+        '<p>문구 대조만으로 법률적·기술적 판단의 타당성을 확인할 수 없습니다.</p></aside>':'';
     const art=complete?'<img src="assets/'+(screen?'result':'robot-happy')+'.webp" alt="">':'';
     return '<section class="delivery '+(screen?'reading':'pickup')+'">'+
       '<div class="delivery-hero">'+art+'<h3>'+heading+'</h3>'+(screen?copy:download+badge)+'</div>'+
-      review+'<div class="delivery-paper" role="region" aria-label="'+(screen?'결과 본문':'파일 미리보기')+'" tabindex="0">'+body+'</div>'+
+      draft+review+'<div class="delivery-paper" role="region" aria-label="'+(screen?'결과 본문':'파일 미리보기')+'" tabindex="0">'+body+'</div>'+
       '<div class="delivery-tools">'+(screen?download:copy)+'</div>'+
       '<details class="delivery-details"><summary>상세 정보</summary>'+
       '<p>'+esc(item.title?item.title+' · ':'')+esc(item.path)+' · '+esc(item.r.engine||'')+' · '+esc(item.r.executionId||'')+'</p>'+
