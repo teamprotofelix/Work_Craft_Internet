@@ -1,25 +1,42 @@
 # WorkCraft Internet
 
-WorkCraft v4.2.0 기반의 브라우저용 문서·AI 워크플로 스튜디오입니다. 카드 57종과 기본 설계도 15종을 사용해 스케치북에서 입력·변환·분기·반복·출력 흐름을 설계하고 실행할 수 있습니다.
+**WorkCraft v4.3.0 · Touch Studio**는 스케치북에서 입력·변환·분기·반복·출력을 연결하는 웹 업무 제작 스튜디오입니다. 카드 57종과 기본 설계도 15종을 제공합니다.
 
-- 배포 주소는 [workcraft.moip.ai.kr](https://workcraft.moip.ai.kr/)입니다.
-- API 키 없이 시작하려면 **PDF · HWPX 함께 만들기** 설계도를 선택하세요.
-- PDF 텍스트 추출, TXT·MD·CSV·HWPX·DOCX 읽기와 결과 파일 생성은 브라우저에서 처리합니다. 일반 PDF에 필요한 PDF.js와 글꼴을 함께 제공합니다. 스캔 이미지를 인식하는 OCR은 지원하지 않습니다.
-- LLM 카드는 **LLM 설정**에서 서버·모델·API 키를 지정한 뒤 실행하세요. 브라우저 직접 연결에는 해당 사이트의 출처를 허용하는 HTTPS API가 필요합니다. 실행하는 LLM 카드에 전달된 텍스트는 설정한 서버로 전송됩니다. 로컬 서버 경유와 Poppler는 원본의 PC 실행 환경에서 사용할 수 있습니다.
-- 설계도는 사이트 주소별로 브라우저에 보관됩니다. 기존 WorkCraft의 **나의 설계도**에서 JSON을 내보내고 웹 버전에서 가져오면 설계를 옮길 수 있습니다. 입력 문서와 실행 결과는 설계도에 포함되지 않습니다.
+[운영 사이트](https://workcraft.moip.ai.kr/)
 
-## 로컬에서 열기
+## 태블릿에서 사용하기
 
-저장소 디렉터리에서 `python3 -m http.server 8000 --bind 127.0.0.1`을 실행한 뒤 [127.0.0.1:8000](http://127.0.0.1:8000/)을 여세요. 앱을 실행하는 데 npm 설치와 빌드는 필요하지 않습니다.
+- Android Chrome에서 **메뉴 → 앱 설치**를 선택합니다. 브라우저가 설치 버튼을 제공하지 않으면 Chrome 메뉴의 홈 화면 추가를 사용합니다. PC Chrome·Edge는 주소 표시줄에서도 설치할 수 있습니다.
+- **＋ 카드**에서 카드와 설계도를 선택합니다. 태블릿에서는 카드 옆 손잡이를 잡아 스케치북으로 끌 수 있습니다. **작업 정보**에서는 카드 설정, 실행 기록, 결과함을 엽니다.
+- 카드를 한 번 누르면 선택합니다. 두 번 누르면 자료 입력, 결과 보기 또는 카드 설정을 엽니다. 길게 누르거나 **⋯**를 눌러 카드 메뉴를 엽니다.
+- 빈 공간을 한 손가락으로 끌어 이동합니다. 두 손가락으로 확대·축소하거나 화면을 함께 이동합니다. 연결점에서 다음 카드의 입력 연결점으로 끌거나 차례로 탭합니다. 화면 아래 도크에서 전체 보기, 배율 초기화, Undo·Redo를 사용할 수 있습니다.
+- 카드 연결은 기존 실행 순서를 편집합니다. 분기·반복으로 경로를 구성할 수 있으며 설계도당 최대 64개 카드가 지원됩니다.
 
-## GitHub Pages 배포
+## 입력과 결과
 
-1. 저장소의 [Settings → Pages](https://github.com/teamprotofelix/Work_Craft_Internet/settings/pages)에서 **Deploy from a branch → main → /(root)**를 선택합니다.
-2. Custom domain에 `workcraft.moip.ai.kr`을 등록합니다. 저장소의 `CNAME`에도 같은 이름을 사용합니다.
-3. DNS에 `workcraft.moip.ai.kr`의 CNAME으로 `teamprotofelix.github.io`를 지정합니다. DNS 확인과 인증서 발급이 완료되면 **Enforce HTTPS**를 켭니다.
+**▶ 실행**을 누르면 입력 스튜디오에서 원문과 보조자료의 준비 상태를 확인합니다. 직접 입력하거나 TXT·Markdown·CSV·PDF·HWPX·DOCX 파일을 선택하세요. PDF는 쪽 범위를 선택하고 다시 읽을 수 있습니다. 스캔 OCR은 지원 범위에 포함되지 않습니다. 조건 분기의 보조자료는 해당 경로가 실행될 때 확인합니다. 선택된 경로에 자료가 빠지면 해당 카드에서 멈추고 필요한 자료를 안내합니다. LLM 카드에 도달하면 연결을 확인하고, 요청 주소와 전송할 자료의 승인을 받습니다. 실제 심사품질 업무의 판본 확인도 전송 전에 진행합니다.
 
-이 저장소에는 별도 CI 또는 빌드 워크플로가 없습니다. 최초 공개와 이후 갱신에는 GitHub Pages 자체 배포가 필요합니다.
+실행이 끝나면 결과 스튜디오에서 실행·경로·회차별 산출물을 선택합니다. 텍스트 복사, CSV 표, 기본 Markdown 제목·목록, PDF 쪽 이동과 확대를 지원합니다. HWPX·DOCX는 제공되는 텍스트와 원본 파일로 확인합니다. 개별 파일과 실행 전체 ZIP을 받을 수 있고, 파일 공유는 브라우저가 지원할 때 표시됩니다. 부분 추출과 출처 안내는 다운로드에도 유지됩니다.
 
-## 원본
+## 연결 설정과 원문 보관
 
-[WorkCraft main의 v4.2.0](https://github.com/teamprotofelix/WorkCraft/commit/92655f7962415fa6df62a19958b672c30baac043)을 기준으로 옮겼습니다. PDF.js와 함께 제공하는 CMap 및 표준 글꼴의 라이선스는 `vendor/pdfjs/`에 있습니다.
+- 신규 설정의 기본값은 **OpenAI · GPT-6 Luna**입니다. 모델 ID는 `gpt-6-luna`, 요청 주소는 `https://api.openai.com/v1/responses`, 출력 한도 기본값은 30,000토큰입니다. 추론 수준과 Temperature는 기본값에서 전송을 생략합니다. 기존 설정은 변경 없이 불러오며 **기관 LLM · GPT-OSS 120B**와 사용자 지정 연결을 사용할 수 있습니다.
+- 브라우저에서 OpenAI에 직접 연결하려면 설정에서 직접 연결을 허용하고 API 키를 입력하세요. 연결 테스트 버튼은 짧은 확인 문장만 보냅니다. 업무에는 신뢰할 수 있는 관리형 API 프록시를 사용할 수 있습니다. 키를 기억하도록 선택하면 해당 브라우저에 평문 저장됩니다.
+- 설계도는 현재 사이트의 브라우저 저장소에 저장됩니다. 원문·첨부·결과는 현재 창에 유지됩니다. 설계도 JSON에는 원문·실행 결과·키가 포함되지 않습니다.
+- PC용 원본의 Node 로컬 중계와 Poppler는 PC 배포본에서 사용할 수 있습니다. Internet 버전은 정적 사이트로 동작하며 기본 PDF 처리에는 번들 PDF.js를 사용합니다. PC의 설계도는 JSON으로 옮길 수 있습니다.
+
+[OpenAI 모델 문서](https://developers.openai.com/api/docs/models/gpt-6-luna) · [Responses API](https://developers.openai.com/api/reference/resources/responses/methods/create)
+
+## 오프라인과 업데이트
+
+최초 온라인 접속에서 앱 파일, 아이콘, PDF.js Worker·CMap·글꼴을 내려받은 뒤 오프라인에서 스케치북 편집, 설계도 JSON, 로컬 처리, 파일 다운로드를 사용할 수 있습니다. LLM에는 연결이 필요하며 오프라인 요청을 나중에 자동 전송하지 않습니다. 앱 캐시는 공개 정적 파일만 담습니다.
+
+업데이트 적용은 열린 작업과 실행을 확인합니다. 현재 창의 원문이나 결과가 있으면 필요한 자료를 내려받고 작업을 정리한 뒤 적용하세요. 다른 WorkCraft 창이 열려 있으면 닫은 뒤 진행합니다.
+
+## 검토 및 배포
+
+검토 브랜치의 디렉터리에서 `python3 -m http.server 8000 --bind 127.0.0.1`을 실행하고 [127.0.0.1:8000](http://127.0.0.1:8000/)을 엽니다. 다른 기기에서 검토하려면 검토 브랜치를 별도 HTTPS 환경에 올려 접속합니다. 태블릿에서 PC의 일반 HTTP 주소를 열어 화면은 확인할 수 있으며 설치와 서비스워커 검증에는 HTTPS가 필요합니다. 운영 사이트는 GitHub Pages의 `main` 루트와 기존 CNAME을 사용합니다. npm 설치와 빌드 없이 배포할 수 있습니다.
+
+배포 파일을 변경하면 `python3 scripts/generate-precache.py`로 정적 파일의 무결성 목록을 갱신합니다. 아이콘 원본은 `assets/icons/icon.svg`입니다. `python3 scripts/generate-icons.py [DejaVuSans-Bold.ttf 경로]`로 PNG·ICO까지 재생성할 수 있으며 Python Pillow·fonttools와 Inkscape가 필요합니다.
+
+[변경 이력](CHANGELOG.md) · [자체 검증](TEST_REPORT.md) · [PC용 원본](https://github.com/teamprotofelix/WorkCraft)

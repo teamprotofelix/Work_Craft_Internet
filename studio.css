@@ -1,0 +1,109 @@
+/* Touch Studio uses the viewport as the workspace, with independently scrolling drawers. */
+body { --studio-surface:#fff; --studio-border:#d4e0ec; --studio-canvas:#eef4fb; }
+[hidden] { display:none !important; }
+body:has(.studio-header) { display:flex; flex-direction:column; height:100vh; height:100dvh; overflow:hidden; }
+.studio-header { min-height:0; padding: max(5px, env(safe-area-inset-top)) max(9px, env(safe-area-inset-right)) 5px max(9px, env(safe-area-inset-left)); gap:12px; flex-wrap:nowrap; }
+.studio-header .brand { display:flex; align-items:center; gap:5px; }
+.studio-header .brand strong { font-size:18px; }
+.studio-work { min-width:0; flex:1; line-height:1.3; }
+.studio-work h1 { font-size:16px; margin:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+#saveState { color:#adc3dc; }
+.studio-commands { display:flex; gap:5px; align-items:center; }
+.studio-commands button { white-space:nowrap; }
+.shell { width:100%; max-width:none; flex:1; min-height:0; padding:0; display:flex; flex-direction:column; position:relative; }
+.studio-band { display:flex; align-items:center; gap:6px; padding:3px max(8px, env(safe-area-inset-right)) 3px max(8px, env(safe-area-inset-left)); background:var(--studio-surface); border-bottom:1px solid var(--studio-border); }
+.studio-band #workspaceBtn { margin-left:auto; }
+.studio-band .mode { display:block; margin-left:4px; max-width:44%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--ink); background:var(--studio-canvas); }
+.offline-status { font-size:12px; color:var(--ink); }
+#workshop { display:flex; flex-direction:column; flex:1; min-height:0; border:0; border-radius:0; }
+#track, #track.list-view { flex:1; min-height:0; max-height:none; }
+.sketchbook { display:flex; flex-direction:column; height:100%; position:relative; }
+.sketchbook .board-viewport { order:2; flex:1; min-height:0; max-height:none !important; background-color:var(--studio-canvas); }
+.sketchbook .board-status { order:1; min-height:0; padding:0; }
+.sketchbook .board-status-hint { display:none; }
+.sketchbook .board-status .board-connection-banner[hidden] { display:none !important; }
+.sketchbook .board-control-rail { order:3; justify-content:center; background:var(--studio-surface); padding:3px 5px max(3px, env(safe-area-inset-bottom)); border:0; }
+.sketchbook .board-dock { background:var(--studio-surface); }
+.sketchbook .board-minimap { position:absolute; right:8px; bottom:75px; z-index:3; }
+.sketchbook .board-toolbar { flex-shrink:0; background:var(--studio-surface); }
+.sketchbook .board-navigation { order:4; flex-shrink:0; min-height:0; background:var(--studio-surface); }
+.sketchbook .board-help { position:absolute; clip-path:inset(50%); width:1px; height:1px; overflow:hidden; }
+#workshop .pipeline-controls { padding:2px 10px max(3px, env(safe-area-inset-bottom)); flex-shrink:0; }
+#workshop .progress-wrap { margin:0; }
+.studio-drawer { position:absolute; z-index:5; top:0; bottom:0; width:min(440px, 94%); overflow:auto; overscroll-behavior:contain; padding:0 12px max(12px, env(safe-area-inset-bottom)); background:var(--studio-surface); box-shadow:0 10px 32px #09182745; }
+.left-drawer { left:0; animation:drawer-left .18s ease-out; }
+.right-drawer { right:0; animation:drawer-right .18s ease-out; }
+@keyframes drawer-left { from { transform:translateX(-100%); } }
+@keyframes drawer-right { from { transform:translateX(100%); } }
+.drawer-head { position:sticky; top:0; z-index:2; padding:8px 0; background:var(--studio-surface); display:flex; justify-content:space-between; gap:4px; align-items:center; }
+.drawer-head .tabs { gap:4px; flex-wrap:wrap; }
+.drawer-head .quiet.active { border-color:#2084b1; }
+.studio-drawer .library, .studio-drawer .recipes, .studio-drawer .vault { width:100%; position:static; margin:0 0 10px; }
+.studio-drawer .card-list, .studio-drawer #inspector { max-height:none; }
+.studio-drawer .recipe-grid { display:grid; grid-template-columns:1fr; overflow:visible; }
+.studio-drawer .recipes { display:block; }
+.studio-menu { display:grid; gap:8px; margin-block:8px; }
+.studio-menu > .quiet { text-align:left; }
+.studio-drawer .intro-collapsible .hero { display:block; padding:8px; }
+.studio-drawer .intro-collapsible .hero-art { display:none; }
+.studio-drawer .subline, .studio-drawer .insert-hint, .studio-drawer .work-memory-note, .studio-drawer .privacy-notice { margin:4px 0; }
+.studio-modal { width:min(940px, calc(100% - 24px)); height:min(780px, calc(var(--studio-visual-height, 100dvh) - 24px)); max-height:none; max-width:none; padding:0; overflow:hidden; border:1px solid var(--studio-border); background:var(--studio-surface); color:var(--ink); }
+.studio-modal[open] { display:flex; flex-direction:column; }
+.studio-modal.full-editor { width:100%; height:var(--studio-visual-height, 100dvh); border-radius:0; }
+.studio-modal-head, .studio-modal-foot { background:var(--studio-surface); padding:10px max(14px, env(safe-area-inset-right)) 10px max(14px, env(safe-area-inset-left)); display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; font-size:14px; }
+.studio-modal-head { border-bottom:1px solid var(--studio-border); }
+.studio-modal-foot { border-top:1px solid var(--studio-border); padding-bottom:max(10px, env(safe-area-inset-bottom)); }
+.studio-modal-head h2, .studio-modal-head p, .studio-modal-foot p { margin:0; }
+.studio-modal-content { padding:12px 16px; overflow:auto; flex:1; min-height:0; }
+.studio-modal #inspector { max-height:none; overflow:visible; }
+.studio-choices { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:12px; }
+.studio-choices button[aria-pressed="true"] { outline:2px solid #2688be; outline-offset:-2px; }
+.full-editor textarea { min-height:46dvh; }
+.studio-modal .preview-text { max-height:none; background:var(--studio-canvas); color:var(--ink); }
+.studio-table { overflow:auto; max-height:55dvh; }
+.studio-table table { border-collapse:collapse; }
+.studio-table td { border:1px solid var(--studio-border); padding:4px 8px; }
+.pwa-update { position:absolute; z-index:6; bottom:12px; inset-inline:8px; margin:auto; width:fit-content; max-width:calc(100% - 16px); padding:8px; border-radius:10px; background:var(--studio-surface); color:var(--ink); box-shadow:0 4px 20px #09182745; }
+@media(max-width:720px) {
+  .studio-header { gap:5px; }
+  .studio-header .command-extra, .studio-header .brand strong, .sketchbook .board-navigation { display:none; }
+  .studio-header .brand img { width:32px; height:32px; }
+  .studio-work h1 { font-size:13px; }
+  .studio-band .mode { font-size:10px; }
+  .offline-status { font-size:10px; }
+}
+@media (pointer:coarse) {
+  .studio-commands button,.studio-band button,.drawer-head button,.studio-modal button,.sketchbook .board-dock button { min-height:48px; }
+  .sketchbook .board-dock button { min-width:48px; }
+}
+[data-studio-theme="dark"] body { color-scheme:dark; --studio-surface:#152438; --studio-border:#405771; --studio-canvas:#101d2d; --bg:#0c1624; --ink:#edf5ff; --muted:#bdd0e6; }
+[data-studio-theme="dark"] :is(.panel,button.quiet,.board-dock button,.board-toolbar button,.board-minimap-toggle,input,select,textarea,dialog,.sketch-node,.tool,.recipe,.monitor .preview-text,.sourcebox,.work-memory-note) { background:#1b2d44; color:#edf5ff; border-color:#47617e; }
+[data-studio-theme="dark"] :is(.sketch-node strong,.sketch-node .wc-primary-action,.sketch-node .state,.tool strong,.detail-head strong,.result-filename,.help-text,.sketch-node .node-description,.sketch-node .wc-type,.sketch-node .wc-mode) { color:#d9e9f9; }
+[data-studio-theme="dark"] .board-viewport { background-image:radial-gradient(circle,#3a5575 1px,transparent 1.2px); }
+[data-studio-theme="dark"] .board-wires .wire { stroke:#91b3d5; }
+.pdf-canvas-scroll { overflow:auto; max-height:62dvh; background:var(--studio-canvas); border:1px solid var(--studio-border); margin:8px 0; }
+.pdf-canvas-scroll canvas { display:block; margin-inline:auto; }
+.studio-formatted { white-space:pre-wrap; overflow-wrap:anywhere; margin:12px 0; }
+.studio-formatted div:empty { min-height:.75em; }
+.sketch-node[data-role="input"],.tool[data-role="input"] { --wc-role:#2672cf; --wc-role-text:#205eab; --wc-tint:#ebf4ff; }
+.sketch-node[data-role="control"],.tool[data-role="control"] { --wc-role:#078580; --wc-role-text:#066861; --wc-tint:#e2f6f2; }
+.sketch-node[data-role="transform"],.tool[data-role="transform"],
+.sketch-node[data-role="local"],.tool[data-role="local"] { --wc-role:#b77513; --wc-role-text:#845308; --wc-tint:#fff4dd; }
+@media(pointer:coarse) {
+  .sketch-node .node-port::after { inset:calc(-1 * var(--port-hit, 14px)); }
+}
+.touch-card-grip { display:none; }
+@media (any-pointer:coarse) {
+  .touch-card-grip { display:grid; place-items:center; min-width:44px; min-height:48px; font-size:23px; color:var(--ink); touch-action:none; }
+}
+.palette-drag-label { position:fixed; top:0; left:0; z-index:99; pointer-events:none; padding:5px 9px; background:#11314e; border:1px solid #94b7d9; border-radius:8px; color:#fff; }
+.studio-drawer.palette-drag-active { opacity:.38; }
+.zoom-overview .sketch-node .format,.zoom-overview .sketch-node .wc-primary-action { display:none; }
+.zoom-overview .sketch-node .sketch-card-top .wc-role-label { display:none; }
+@media(max-width:500px) {
+  .studio-band .mode { min-width:0; max-width:33%; }
+  .studio-drawer { width:min(410px, 96%); }
+  .studio-modal-head, .studio-modal-foot { gap:5px; }
+  .studio-modal-content { padding:10px; }
+}
+#toast[popover] { margin:0; inset:auto auto max(22px,env(safe-area-inset-bottom)) 50%; width:max-content; }

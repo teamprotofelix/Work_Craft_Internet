@@ -188,7 +188,7 @@ const copyPayload=p=>p?{...p,warnings:Array.isArray(p.warnings)?p.warnings.slice
  ...(p.coverage?{coverage:JSON.parse(JSON.stringify(p.coverage))}:{}),
  ...(p.usage&&typeof p.usage==='object'?{usage:{...p.usage}}:{}),
  ...(p.redactions&&typeof p.redactions==='object'?{redactions:{...p.redactions}}:{})}:null;
-function cardConfigErrors(card,cfg){
+function cardConfigErrors(card,cfg,{allowMissingSources=false}={}){
  const errors=[];
  if(byId[card]?.llm&&cfg.maxTokens!==undefined&&cfg.maxTokens!==''){
   if(!['number','string'].includes(typeof cfg.maxTokens)||!Number.isSafeInteger(Number(cfg.maxTokens))||Number(cfg.maxTokens)<16||Number(cfg.maxTokens)>1000000)errors.push('카드의 최대 출력 토큰은 16~1,000,000 사이의 정수로 입력하세요.');
@@ -204,8 +204,8 @@ function cardConfigErrors(card,cfg){
    const date=cfg[key];if(date===undefined||date==='')continue;
    if(typeof date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(date)||date.startsWith('0000')||!Number.isFinite(Date.parse(date+'T00:00:00.000Z'))||new Date(date+'T00:00:00.000Z').toISOString().slice(0,10)!==date)errors.push('판본 기준일은 실제 날짜를 YYYY-MM-DD 형식으로 입력하거나 비워 두세요.');
   }
-  if(typeof cfg.referenceText!=='string'||!cfg.referenceText.trim())errors.push('자료 묶기에 보조 문서 원문을 입력하거나 파일로 불러오세요.');
-  else if(cfg.referenceText.length>LIMITS.text)errors.push('보조 문서 원문은 최대 1,000,000자입니다.');
+  if(!allowMissingSources&&(typeof cfg.referenceText!=='string'||!cfg.referenceText.trim()))errors.push('자료 묶기에 보조 문서 원문을 입력하거나 파일로 불러오세요.');
+  else if(typeof cfg.referenceText==='string'&&cfg.referenceText.length>LIMITS.text)errors.push('보조 문서 원문은 최대 1,000,000자입니다.');
  }
  return errors;
 }
@@ -225,7 +225,7 @@ function flatten(nodes){
  }
  walk(nodes,0);return out;
 }
-function validate(nodes){
+function validate(nodes,options={}){
  const errors=[],ids=new Set(),seen=new Set();let total=0;
  const err=(n,i,msg)=>errors.push({id:n?.id??null,i,msg});
  function walk(list,input,depth,parent){
@@ -244,7 +244,7 @@ function validate(nodes){
    const c=byId[n.card];
    if(n.config!==undefined&&(!n.config||typeof n.config!=='object'||Array.isArray(n.config))){err(n,i,'카드 설정 형식이 올바르지 않습니다.');continue;}
    const cfg=config(n);
-   for(const msg of cardConfigErrors(n.card,cfg))err(n,i,msg);
+   for(const msg of cardConfigErrors(n.card,cfg,options))err(n,i,msg);
    if(terminal)err(n,i,'출력 카드 뒤에는 같은 경로의 카드를 연결할 수 없습니다. 분기 카드를 사용하세요.');
    if(c.input==='any'?['none','end'].includes(prev):c.input!==prev)err(n,i,`${WC.format[prev]||prev} → ${c.name}: ${WC.format[c.input]||c.input} 입력이 필요합니다.`);
    if(c.cat==='입력'&&(depth>0||i!==0))err(n,i,'입력 카드는 전체 흐름의 맨 처음에 놓으세요.');
@@ -361,6 +361,8 @@ async function run(card,prev,ctx={},node={card,config:{}},referenceSource=null,m
     :inputWarnings;
   }
   const prompt=root.WCLLM.getPrompt(card,promptConfig,ref,s);
+  if(ctx.beforeLLM)await ctx.beforeLLM({node,input:prev,reference:ref,referenceSource,meta});
+  abort(ctx.signal);
   let r,emptyResponseError;
   try{r=await root.WCLLM.request(ctx.llmSettings||{}, {...prompt,signal:ctx.signal,...(cfg.maxTokens!==undefined&&cfg.maxTokens!==''?{maxTokens:Number(cfg.maxTokens)}:{})});}
   catch(error){
@@ -446,7 +448,7 @@ async function run(card,prev,ctx={},node={card,config:{}},referenceSource=null,m
  case 'complaint':return wrapBody(prev,meta,'규칙 기반 처리',
   '민원 검토 초안\n\n1. 접수 내용 (원문)\n',
   '\n\n2. 확인 사항\n• 담당 부서 및 처리 상태 확인\n• 관련 기준과 안내 절차 확인\n• 사실관계 및 회신 기한 확인\n\n3. 답변 서식\n귀하의 요청사항을 확인하고 관련 절차에 따라 검토하겠습니다. 구체적인 답변은 사실 확인 후 확정합니다.');
- case 'compare':{const ref=cfg.referenceText||ctx.reference;if(!ref)throw Error('문서 줄 대조 카드에 참조 텍스트를 입력하세요.');const a=lines(s),b=lines(ref),aa=new Set(a),bb=new Set(b);return asText('문서 대조 (줄 단위)\n\n기준에만 있는 줄\n'+(a.filter(x=>!bb.has(x)).join('\n')||'없음')+'\n\n참조에만 있는 줄\n'+(b.filter(x=>!aa.has(x)).join('\n')||'없음'),'줄 단위 비교');}
+ case 'compare':{const ref=cfg.referenceText||cfg.reference||ctx.reference;if(!ref)throw Error('문서 줄 대조 카드에 참조 텍스트를 입력하세요.');const a=lines(s),b=lines(ref),aa=new Set(a),bb=new Set(b);return asText('문서 대조 (줄 단위)\n\n기준에만 있는 줄\n'+(a.filter(x=>!bb.has(x)).join('\n')||'없음')+'\n\n참조에만 있는 줄\n'+(b.filter(x=>!aa.has(x)).join('\n')||'없음'),'줄 단위 비교');}
  case 'gate':{if(typeof ctx.confirm!=='function')throw Error('검토 승인을 받을 수 없습니다.');const accepted=await withSignal(Promise.resolve(ctx.confirm(s,node,copyPayload(prev))),ctx.signal);abort(ctx.signal);if(accepted===false){const error=Error('사용자가 검토를 승인하지 않아 중단했습니다.');error.code='REVIEW_REJECTED';throw error;}return {...copyPayload(prev),engine:'사용자 검토 확인'};}
  case 'out_screen':case 'out_pdf':case 'out_txt':case 'out_csv':case 'out_hwpx':return {...prev,processor:prev.processor||prev.engine,engine:card==='out_screen'?'화면 출력':'출력 파일 준비',final:true};
  default:throw Error('분기·반복 카드는 전체 파이프라인 실행으로 처리하세요.');
@@ -553,7 +555,7 @@ function executionProgress(trace){
  return Math.floor(100*trace.completed/trace.total);
 }
 async function execute(nodes,ctx={}){
- const errors=validate(nodes);if(errors.length){const e=Error(errors[0].msg);e.validation=errors;throw e;}
+ const errors=validate(nodes,{allowMissingSources:typeof ctx.beforeNode==='function'});if(errors.length){const e=Error(errors[0].msg);e.validation=errors;throw e;}
  if(WC.hasDemoSources(nodes)&&ctx.reference)throw Error('가상 연습에 별도 참조 자료를 섞을 수 없습니다. 실제 업무로 전환하세요.');
  abort(ctx.signal);let executions=0,completedOperations=0,invocations=0,observedPartial=false;const outputs=[],runId=ctx.runId||newRunId(),knownTotalOperations=estimateOperations(nodes);
  const call=async(name,...args)=>{if(typeof ctx[name]==='function')await ctx[name](...args);};
@@ -578,6 +580,8 @@ async function execute(nodes,ctx={}){
    executions++;
    try{
     await emit(n,'running',null,path,meta);await call('onProgress',{executions,node:n,path,runId,executionId:meta.executionId,completedOperations});
+    await call('beforeNode',n);
+    abort(ctx.signal);
     const cfg=config(n);let result;
     if(cfg.referenceSource)reference={extractedDocument:cfg.referenceSource};
     else {const ref=cfg.referenceText||cfg.reference||((byId[n.card].llm||n.card==='compare')?ctx.reference:'');

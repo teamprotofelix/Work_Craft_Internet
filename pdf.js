@@ -106,10 +106,10 @@ async function localStatus(signal){
 let libraryPromise;
 async function library(base,signal){
  checkAbort(signal);
- if(!libraryPromise||libraryPromise.base!==base){const promise=import(base+'legacy/build/pdf.min.mjs?v='+PDFJS_VERSION);libraryPromise={base,promise};promise.catch(()=>{if(libraryPromise?.promise===promise)libraryPromise=null;});}
+ if(!libraryPromise||libraryPromise.base!==base){const promise=import(base+'legacy/build/pdf.min.mjs');libraryPromise={base,promise};promise.catch(()=>{if(libraryPromise?.promise===promise)libraryPromise=null;});}
  const lib=await libraryPromise.promise;checkAbort(signal);
  if(lib.version!==PDFJS_VERSION)throw pdfError('PDF_ENV','PDF.js 본체와 고정 버전이 일치하지 않습니다. 앱의 vendor 폴더를 다시 설치하세요.');
- lib.GlobalWorkerOptions.workerSrc=base+'legacy/build/pdf.worker.min.mjs?v='+PDFJS_VERSION;return lib;
+ lib.GlobalWorkerOptions.workerSrc=base+'legacy/build/pdf.worker.min.mjs';return lib;
 }
 async function pdfjsBase(allowNet,signal){
  const base=bundledBase();
@@ -122,7 +122,7 @@ async function readiness({allowNet=false,signal}={}){
  checkAbort(signal);const mode=env().protocol==='file:'?'file':['localhost','127.0.0.1'].includes(env().hostname)?'local':'http';
  if(mode==='file')return {ready:false,available:false,mode,engine:'',version:'',message:'file://에서는 일반 PDF 처리기를 불러올 수 없습니다. 로컬 실행기(node serve.cjs) 또는 HTTP 주소로 열어 주세요. WorkCraft 생성 PDF의 내장 텍스트는 별도로 읽을 수 있습니다.'};
  const local=await localStatus(signal);if(local?.available)return {ready:true,available:true,mode,engine:'로컬 Poppler',version:local.version,message:'로컬 Poppler 준비됨 · PDF 내용은 이 PC에서 처리합니다.'};
- try{const base=await pdfjsBase(allowNet,signal);await library(base,signal);const response=await fetch(base+'legacy/build/pdf.worker.min.mjs?v='+PDFJS_VERSION,{method:'HEAD',signal,redirect:'error'});if(!response.ok||typeof Worker==='undefined')throw Error('worker unavailable');return {ready:true,available:true,mode,engine:'PDF.js',version:PDFJS_VERSION,message:'PDF.js '+PDFJS_VERSION+' 준비됨 · 브라우저에서 처리합니다.'};}
+ try{const base=await pdfjsBase(allowNet,signal);await library(base,signal);const response=await fetch(base+'legacy/build/pdf.worker.min.mjs',{method:'HEAD',signal,redirect:'error'});if(!response.ok||typeof Worker==='undefined')throw Error('worker unavailable');return {ready:true,available:true,mode,engine:'PDF.js',version:PDFJS_VERSION,message:'PDF.js '+PDFJS_VERSION+' 준비됨 · 브라우저에서 처리합니다.'};}
  catch(e){checkAbort(signal);return {ready:false,available:false,mode,engine:'',version:'',message:e.code==='PDF_ENV'?e.message:'이 브라우저에서 PDF.js를 준비하지 못했습니다. 최신 Chrome/Edge 또는 로컬 실행기를 사용하세요.'};}
 }
 async function extractDocument(blob,{allowNet=false,signal,pages:selection,processor='auto'}={}){
@@ -166,6 +166,19 @@ async function extractDocument(blob,{allowNet=false,signal,pages:selection,proce
   throw pdfError('PDF_READ','PDF 추출에 실패했습니다. 원본 구조와 PDF.js 자원·브라우저 지원을 확인하세요.');
  }
 }
+async function preview(blob,signal){
+ const base=await pdfjsBase(false,signal);
+ const lib=await library(base,signal);
+ const bytes=await readBytes(blob,signal);
+ checkAbort(signal);
+ const task=lib.getDocument({data:new Uint8Array(bytes),cMapUrl:base+'cmaps/',cMapPacked:true,
+  standardFontDataUrl:base+'standard_fonts/',isEvalSupported:false,enableScripting:false,
+  enableXfa:false,useWasm:false,useSystemFonts:false,maxImageSize:16000000});
+ const destroy=()=>{task.destroy().catch(()=>{});};
+ signal.addEventListener('abort',destroy,{once:true});
+ try{return await task.promise;}
+ catch(error){signal.removeEventListener('abort',destroy);destroy();throw error;}
+}
 async function extract(blob,options={}){
  checkAbort(options.signal);const controller=new AbortController();let timedOut=false,timer;
  const forward=()=>controller.abort();options.signal?.addEventListener('abort',forward,{once:true});
@@ -174,4 +187,4 @@ async function extract(blob,options={}){
  try{return await Promise.race([extractDocument(blob,{...options,signal:controller.signal}),stopped]);}
  finally{clearTimeout(timer);options.signal?.removeEventListener('abort',forward);controller.abort();}
 }
-return {create,extract,readiness,version:PDFJS_VERSION,LIMITS};})();
+return {create,extract,readiness,preview,version:PDFJS_VERSION,LIMITS};})();
