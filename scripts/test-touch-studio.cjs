@@ -172,6 +172,132 @@ async function localPDFInput(page) {
   await page.locator('#closeOutputStudio').click();
 }
 
+async function conditionalInputs(browser,origin) {
+  const context=await browser.newContext({serviceWorkers:'block'});
+  const page=await context.newPage();
+  page.setDefaultTimeout(8000);
+  const llmURL='https://mock-llm.invalid/v1/chat/completions';
+  const sent=[];
+  await context.route('https://**/*',async route=>{
+    if(route.request().url()!==llmURL)return route.abort();
+    sent.push(route.request().postDataJSON());
+    await route.fulfill({json:{choices:[{message:{content:'모의 LLM 결과'},finish_reason:'stop'}]}});
+  });
+  const plan=(card,mode='condition')=>({name:'조건 분기 회귀',steps:['in_keyboard',{
+    card:'branch',config:{mode,operator:'contains',value:'AI 경로'},
+    branches:[{name:'보조자료·LLM',steps:[card,'out_screen']},{name:'로컬 전용',steps:['out_screen']}]
+  }]});
+  let fixture=0;
+  async function open(plan,settings){
+    const query='?branch-fixture='+ ++fixture;
+    await page.addInitScript(({plan,settings,query})=>{
+      if(location.search!==query)return;
+      localStorage.setItem('workcraft.pipeline.v3',JSON.stringify({last:plan}));
+      if(settings)localStorage.setItem('workcraft.llm.v3',JSON.stringify(settings));
+      else localStorage.removeItem('workcraft.llm.v3');
+    },{plan,settings,query});
+    await page.goto(origin+'/'+query);
+    assert.equal(await page.locator('#pipelineTitle').textContent(),plan.name);
+    await page.locator('#runBtn').click();
+  }
+  const expectFailure=async pattern=>{
+    const failed=page.locator('#vaultList [data-run-status="failed"]').first();
+    await failed.waitFor({state:'attached'});
+    assert.match(await failed.textContent(),pattern);
+    assert.equal(sent.length,0);
+  };
+  try{
+    await open(plan('quality_claims'));
+    await context.setOffline(true);
+    await page.locator('#offlineStatus').waitFor();
+    await page.locator('#cfg_text').fill('심사품질 분기를 건너뛰는 로컬 업무');
+    await page.locator('#continueRun').click();
+    await page.locator('#outputStudio').waitFor();
+    assert.match(await page.locator('#outputChoices').textContent(),/로컬 전용/);
+    assert.equal(sent.length,0);
+    await context.setOffline(false);
+
+    await open(plan('llm_compare'));
+    await context.setOffline(true);
+    await page.locator('#offlineStatus').waitFor();
+    await page.locator('#cfg_text').fill('오프라인 로컬 업무');
+    assert.equal(await page.locator('#continueRun').isEnabled(),true);
+    assert.match(await page.locator('#inputChoices').textContent(),/경로 진입 시 확인/);
+    await page.locator('#continueRun').click();
+    await page.locator('#outputStudio').waitFor();
+    assert.match(await page.locator('#outputChoices').textContent(),/로컬 전용/);
+    assert.equal(sent.length,0);
+    await page.locator('#closeOutputStudio').click();
+
+    await page.locator('#runBtn').click();
+    await page.locator('#cfg_text').fill('AI 경로');
+    await page.locator('#continueRun').click();
+    await expectFailure(/필요한 보조 문서 원문/);
+    await page.locator('#runBtn').click();
+    await page.locator('#cfg_referenceText').fill('합성 참조 문서');
+    await page.locator('#continueRun').click();
+    await page.waitForFunction(()=>document.querySelector('#vaultList [data-run-status="failed"]')?.textContent.includes('오프라인'));
+    await expectFailure(/오프라인/);
+    await context.setOffline(false);
+    await page.locator('#offlineStatus').waitFor({state:'hidden'});
+    await page.locator('#runBtn').click();
+    await page.locator('#continueRun').click();
+    await page.waitForFunction(()=>document.querySelector('#vaultList [data-run-status="failed"]')?.textContent.includes('OpenAI 직접 연결'));
+    await expectFailure(/OpenAI 직접 연결/);
+
+    await open(plan('txt_bundle'));
+    await page.locator('#cfg_text').fill('로컬 업무');
+    await page.locator('#continueRun').click();
+    await page.locator('#outputStudio').waitFor();
+    assert.match(await page.locator('#outputChoices').textContent(),/로컬 전용/);
+    await page.locator('#closeOutputStudio').click();
+
+    await open(plan('compare','all'));
+    await page.locator('#cfg_text').fill('전체 실행');
+    assert.equal(await page.locator('#continueRun').isEnabled(),false);
+    assert.match(await page.locator('#inputDestination').textContent(),/필요한 보조 문서 원문/);
+
+    await open(plan('llm_compare'),{baseUrl:'https://mock-llm.invalid/v1',model:'mock-model',apiMode:'chat'});
+    async function waitForApproval(){
+      await page.locator('#continueRun').click();
+      await page.locator('#confirmSourcesBtn').waitFor();
+      assert.equal(sent.length,0);
+      assert.match(await page.locator('#dialogBody').textContent(),/mock-llm\.invalid\/v1\/chat\/completions/);
+      assert.equal(await page.locator('#confirmSourcesBtn').isEnabled(),false);
+    }
+    await page.locator('#cfg_text').fill('AI 경로');
+    await page.locator('#inputChoices [data-input-card]').last().click();
+    await page.locator('#cfg_referenceText').fill('합성 참조 문서');
+    await waitForApproval();
+    await page.keyboard.press('Escape');
+    await page.locator('#vaultList [data-run-status="cancelled"]').waitFor({state:'attached'});
+    assert.equal(sent.length,0);
+
+    await page.locator('#runBtn').click();
+    await waitForApproval();
+    await page.locator('#sourceAcknowledgement').check();
+    await page.locator('#confirmSourcesBtn').click();
+    await page.locator('#outputStudio').waitFor();
+    assert.equal(sent.length,1);
+    assert.match(JSON.stringify(sent[0]),/합성 참조 문서/);
+
+    await open(plan('quality_claims'),{baseUrl:'https://mock-llm.invalid/v1',model:'mock-model',apiMode:'chat'});
+    await page.locator('#cfg_text').fill('AI 경로\n[청구항 1] 합성 입력');
+    await page.locator('#continueRun').click();
+    await page.locator('#confirmSourcesBtn').waitFor();
+    assert.match(await page.locator('#dialogTitle').textContent(),/실제 업무 자료 확인/);
+    assert.match(await page.locator('#dialogBody').textContent(),/판본/);
+    assert.equal(sent.length,1);
+    await page.locator('#sourceAcknowledgement').check();
+    await page.locator('#confirmSourcesBtn').click();
+    await page.locator('#outputStudio').waitFor();
+    assert.equal(sent.length,2);
+    console.log('Conditional Input Studio: offline local path, reached source/config checks, denied/approved transfer and quality review passed.');
+  }finally{
+    await context.close();
+  }
+}
+
 async function main() {
   llmContract();
   const temporary=await mkdtemp(join(tmpdir(),'workcraft-release-'));
@@ -190,6 +316,7 @@ async function main() {
   });
   const browser=await chromium.launch({executablePath:process.env.WORKCRAFT_CHROMIUM,args:['--no-sandbox']});
   try{
+    await conditionalInputs(browser,service.origin);
     const ctx=await browser.newContext({viewport:{width:1280,height:800},hasTouch:true, acceptDownloads:true});
     const page=await ctx.newPage(),errors=[];
     page.on('pageerror',error=>errors.push(error.message));

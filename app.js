@@ -40,7 +40,7 @@
   const runNames={preparing:'실행 준비',running:'실행 중','waiting-review':'검토 대기',completed:'실행 완료',partial:'부분 결과',failed:'실행 실패',cancelled:'실행 중단'};
   let runRecords=[],currentRun=null,executionClock=null;
   const executionNames={started:'실행 중','waiting-review':'검토 대기',completed:'완료',partial:'부분 결과',failed:'실패',cancelled:'중단',skipped:'건너뜀'};
-  let files=new Map(), fileRecords=new Map(), referenceRecords=new Map(), referenceLoads=new Map(), sourceEpoch=0, sourcePreviewURL=null, pdfViewerController=null, pdfReadiness=null, fileTarget=null, referenceTarget=null, drag=null, undoStack=[], serial=0, toastTimer, persistTimer, previewURL=null, testController=null;
+  let files=new Map(), fileRecords=new Map(), referenceRecords=new Map(), referenceLoads=new Map(), sourcePreviewURL=null, pdfViewerController=null, pdfReadiness=null, fileTarget=null, referenceTarget=null, drag=null, undoStack=[], serial=0, toastTimer, persistTimer, previewURL=null, testController=null;
   const allNodes = () => WCEngine.flatten(steps);
   const findNode = id => allNodes().find(n=>n.id===id);
   const hasQuality = () => WC.hasQualitySources(steps);
@@ -53,11 +53,10 @@
   const sourceReady=record=>['ready','review-required'].includes(record?.status);
   const referenceOrigin=source=>source?.referenceEdited?'첨부 추출문을 편집한 내용 · 원본의 추출 범위와 경고 유지':source?'첨부 파일에서 읽은 내용 · 아래에서 원본과 추출문 확인':'';
   const hasPendingSources=()=>[...fileRecords.values(),...referenceRecords.values()].some(r=>r.status==='checking');
-  const sourcesNotReady=()=>[...fileRecords.values(),...referenceRecords.values()].some(r=>!sourceReady(r));
   function snapshotSourceRecord(record){return {...record,controller:null,...(['checking','selected'].includes(record.status)?{status:'failed',error:'중단된 파일입니다. 다시 읽기를 눌러 확인하세요.',data:null}:{})};}
   function snapshotSourceRecords(records){return new Map([...records].map(([id,record])=>[id,snapshotSourceRecord(record)]));}
   function cancelSourceRecord(record){if(record?.controller){record.controller.abort();record.controller=null;if(record.status==='checking'){record.status='failed';record.error='문서 읽기를 중단했습니다. 다시 읽거나 파일을 바꾸세요.';record.data=null;}}}
-  function abortSourceReads(){sourceEpoch++;for(const r of [...fileRecords.values(),...referenceRecords.values()])cancelSourceRecord(r);referenceLoads.clear();}
+  function abortSourceReads(){for(const r of [...fileRecords.values(),...referenceRecords.values()])cancelSourceRecord(r);referenceLoads.clear();}
   function removeSourceRecords(id){cancelSourceRecord(fileRecords.get(id));cancelSourceRecord(referenceRecords.get(id));fileRecords.delete(id);referenceRecords.delete(id);referenceLoads.delete(id);}
   function releaseSourcePreview(){if(sourcePreviewURL){URL.revokeObjectURL(sourcePreviewURL);sourcePreviewURL=null;}}
   function parsePages(value){
@@ -88,7 +87,7 @@
       (!usable&&record.status!=='checking'?'<p class="help-text">내용을 읽기 전에는 실행되지 않습니다. 다른 인코딩으로 다시 읽거나 파일을 바꾸세요.</p>':'')+'</section>';
   }
   function markSourceOptionsChanged(record,prefix){
-    sourceEpoch++;cancelSourceRecord(record);record.data=null;record.attempt=Symbol('options-changed');for(const [id,r] of referenceLoads)if(r===record)referenceLoads.delete(id);record.status='selected';record.error='추출 설정이 변경되었습니다. 다시 읽기를 눌러 적용하세요.';
+    cancelSourceRecord(record);record.data=null;record.attempt=Symbol('options-changed');for(const [id,r] of referenceLoads)if(r===record)referenceLoads.delete(id);record.status='selected';record.error='추출 설정이 변경되었습니다. 다시 읽기를 눌러 적용하세요.';
     const status=$(prefix+'InputStatus');if(status){status.dataset.state='selected';status.textContent=sourceStateLabel('selected');status.classList.remove('danger');}
     const error=$(prefix+'ReadError');if(error){error.textContent=record.error;error.hidden=false;}
     const retry=$(prefix==='reference'?'retryReference':'retrySource');if(retry)retry.disabled=false;
@@ -97,7 +96,7 @@
   }
   function removeReference(node){
     if(running||!referenceRecords.has(node.id))return;
-    remember();sourceEpoch++;cancelSourceRecord(referenceRecords.get(node.id));referenceRecords.delete(node.id);referenceLoads.delete(node.id);
+    remember();cancelSourceRecord(referenceRecords.get(node.id));referenceRecords.delete(node.id);referenceLoads.delete(node.id);
     if(referenceTarget===node.id)referenceTarget=null;
     delete node.config.referenceSource;delete node.config.reference;node.config.referenceText='';
     resetRun();renderAll();scheduleSave();toast('보조 첨부와 입력 내용이 지워졌습니다. 새 보조 원문을 직접 입력하거나 파일을 선택하세요.');
@@ -108,7 +107,7 @@
     if($(prefix+'Pages'))$(prefix+'Pages').oninput=e=>{record.pageText=e.target.value;markSourceOptionsChanged(record,prefix);};
     if($(reference?'retryReference':'retrySource'))$(reference?'retryReference':'retrySource').onclick=()=>readSourceRecord(id,record,reference);
     if($(prefix+'Preview'))$(prefix+'Preview').onclick=()=>showSourcePreview(record);
-    if(reference&&$('restoreReference'))$('restoreReference').onclick=()=>{if(running||!record.previous)return;const node=findNode(id);if(!node)return;remember();sourceEpoch++;cancelSourceRecord(record);referenceLoads.delete(id);node.config.referenceText=record.previous.text;if(record.previous.metadata)node.config.referenceSource=record.previous.metadata;else delete node.config.referenceSource;if(record.previous.record)referenceRecords.set(id,{...record.previous.record,controller:null});else referenceRecords.delete(id);resetRun();renderAll();scheduleSave();toast('이전 실제 보조자료로 돌아갔습니다. 실행 전에 자료 목록을 다시 확인하세요.');};
+    if(reference&&$('restoreReference'))$('restoreReference').onclick=()=>{if(running||!record.previous)return;const node=findNode(id);if(!node)return;remember();cancelSourceRecord(record);referenceLoads.delete(id);node.config.referenceText=record.previous.text;if(record.previous.metadata)node.config.referenceSource=record.previous.metadata;else delete node.config.referenceSource;if(record.previous.record)referenceRecords.set(id,{...record.previous.record,controller:null});else referenceRecords.delete(id);resetRun();renderAll();scheduleSave();toast('이전 실제 보조자료로 돌아갔습니다. 실행 전에 자료 목록을 다시 확인하세요.');};
   }
   function showSourcePreview(record,location){
     if(!record?.data)return;releaseSourcePreview();const data=record.data,pages=data.pages||[],text=data.text||'';
@@ -127,7 +126,7 @@
     if(record.status!=='checking'&&[...fileRecords.values(),...referenceRecords.values()].filter(item=>item.status==='checking').length>=4){
       record.status='selected';record.error='동시 문서 읽기 한도(4개)입니다. 읽기가 끝나면 다시 읽으세요.';renderAll();return;
     }
-    sourceEpoch++;cancelSourceRecord(record);const attempt=Symbol('source-read');record.attempt=attempt;record.controller=new AbortController();record.status='checking';record.error='';record.data=null;
+    cancelSourceRecord(record);const attempt=Symbol('source-read');record.attempt=attempt;record.controller=new AbortController();record.status='checking';record.error='';record.data=null;
     if(reference)referenceLoads.set(id,record);resetRun();renderAll();
     const stillCurrent=()=>records.get(id)===record&&record.attempt===attempt&&findNode(id)===node&&!signal.aborted;
     const signal=record.controller.signal;
@@ -490,20 +489,34 @@
     if(WC.sampleForInput(n,sampleKey))return {label:'가상 예제 · 사용 예정',action:'예제 확인·파일 선택'};
     return {label:'파일 선택 필요',issue:c.name+' · '+(cfg.sourceMode==='file'?'입력 파일을 다시 선택하세요.':'실제 파일 또는 가상 연습 자료를 선택하세요.'),action:'파일 선택'};
   }
-  function sourceIssues(){
-    const issues=[];
-    for(const n of allNodes()){
-      const input=inputReadiness(n);
-      if(input?.issue)issues.push({id:n.id,msg:input.issue,source:true});
-      const reference=referenceRecords.get(n.id);
-      if(referenceRequired(n)&&n.card!=='txt_bundle'&&!(n.config.referenceText||n.config.reference||'').trim()){
-        issues.push({id:n.id,msg:byId[n.card].name+' · 비교할 보조 문서를 입력하세요.',source:true});
+  function deferredSources() {
+    const deferred=new Set();
+    function visit(nodes,conditional=false){
+      for(const node of nodes){
+        if(conditional)deferred.add(node.id);
+        for(const branch of node.branches||[])visit(branch.steps,conditional||node.config.mode==='condition');
+        if(node.children)visit(node.children,true);
       }
-      if(reference&&!sourceReady(reference))issues.push({id:n.id,msg:byId[n.card].name+' · 보조자료 '+sourceStateLabel(reference.status)+' — '+(reference.error||'내용 읽기를 완료하세요.'),source:true});
     }
-    return issues;
+    visit(steps);
+    return deferred;
   }
-  function uiValidation(){return [...WCEngine.validate(steps),...sourceIssues()];}
+  function sourceIssue(node) {
+    const input=inputReadiness(node);
+    if(input?.issue)return input.issue;
+    const name=byId[node.card].name,reference=referenceRecords.get(node.id);
+    if(reference&&!sourceReady(reference))return name+' · 보조자료 '+sourceStateLabel(reference.status)+' — '+(reference.error||'내용 읽기를 완료하세요.');
+    const cfg=node.config||{},text=node.card==='txt_bundle'?cfg.referenceText:cfg.referenceText||cfg.reference;
+    if(referenceRequired(node)&&!text?.trim())return name+' · 필요한 보조 문서 원문을 입력하거나 파일을 선택하세요.';
+    return '';
+  }
+  const structureIssues=()=>WCEngine.validate(steps,{allowMissingSources:true});
+  function uiValidation(deferred=deferredSources()){
+    return [...structureIssues(),...allNodes().filter(node=>!deferred.has(node.id)).flatMap(node=>{
+      const msg=sourceIssue(node);
+      return msg?[{id:node.id,msg,source:true}]:[];
+    })];
+  }
   function primaryAction(n){
     return inputReadiness(n)?.action||(byId[n.card].cat==='출력'?(n.result?'결과 확인·받기':'출력 설정'):'');
   }
@@ -575,7 +588,7 @@
     panel.hidden=!hasQuality()&&!WC.hasDemoSources(steps);
     if(panel.hidden)return;
     const practice=isPractice();panel.classList.toggle('practice',practice);
-    panel.innerHTML='<div><b>'+(practice?'가상 연습 모드':'실제 업무 · 실행 전 자료 확인')+'</b><p>'+(practice?'내장 예제를 사용 중입니다. 실제 자료를 입력하면 모든 가상 원문·보조자료·문서 기준일을 함께 비웁니다.':'실행할 때 입력·보조자료·판본 목록을 확인합니다. 다른 사건을 시작하려면 현재 자료를 비우세요.')+'</p></div><button id="useActualSources" class="quiet" '+(running?'disabled':'')+'>'+(practice?'실제 업무로 전환':'새 사건 · 자료 비우기')+'</button>';
+    panel.innerHTML='<div><b>'+(practice?'가상 연습 모드':'실제 업무 · 실행 전 자료 확인')+'</b><p>'+(practice?'내장 예제를 사용 중입니다. 실제 자료를 입력하면 모든 가상 원문·보조자료·문서 기준일을 함께 비웁니다.':'LLM 카드가 실행될 때 전송할 입력·보조자료와 판본을 확인합니다. 다른 사건을 시작하려면 현재 자료를 비우세요.')+'</p></div><button id="useActualSources" class="quiet" '+(running?'disabled':'')+'>'+(practice?'실제 업무로 전환':'새 사건 · 자료 비우기')+'</button>';
     $('useActualSources').onclick=()=>{if(running)return;remember();clearWorkSources();selected=steps[0]?.id||null;renderAll();saveLocal();toast('모든 원문·보조자료·판본 정보를 비웠습니다. 실제 업무 자료를 입력하세요.');};
   }
 
@@ -771,7 +784,7 @@
       }catch{toast('텍스트 영역에서 기기의 붙여넣기 기능을 사용하세요.');}
     };
     if($('chooseFile'))$('chooseFile').onclick=()=>pickFile(n);
-    if($('removeInput'))$('removeInput').onclick=()=>{if(running||findNode(n.id)!==n)return;remember();sourceEpoch++;cancelSourceRecord(fileRecords.get(n.id));fileRecords.delete(n.id);files.delete(n.id);if(fileTarget===n.id)fileTarget=null;n.config.sourceMode='file';delete n.config.sampleKey;resetRun();renderAll();scheduleSave();$('chooseFile')?.focus();toast('첨부를 지웠습니다. 새 파일을 선택하세요.');};
+    if($('removeInput'))$('removeInput').onclick=()=>{if(running||findNode(n.id)!==n)return;remember();cancelSourceRecord(fileRecords.get(n.id));fileRecords.delete(n.id);files.delete(n.id);if(fileTarget===n.id)fileTarget=null;n.config.sourceMode='file';delete n.config.sampleKey;resetRun();renderAll();scheduleSave();$('chooseFile')?.focus();toast('첨부를 지웠습니다. 새 파일을 선택하세요.');};
     if(c.cat==='출력'){
       renderOutputResult(n);
       $('showCardResult').onclick=()=>openCardOutput(n.id);
@@ -1198,40 +1211,42 @@
     return {type,text:sample.text,engine:'가상 연습 자료',sourceKind:'demo'};
   }
   function stop() {if(!running){abortSourceReads();renderAll();toast('문서 읽기를 중단했습니다. 다시 읽거나 파일을 바꾸세요.');return;}abortSourceReads();controller?.abort();const approval=pendingApproval;pendingApproval=null;approval?.resolve(false);runText='중단 요청';renderExecutionDisplay();renderMonitor();}
-  function sourceReviewSnapshot(){
-    const records=map=>[...map].map(([id,r])=>({id,status:r.status,options:r.options,encoding:r.data?.encoding,digest:r.data?.contentDigest,coverage:r.data?.coverage,complete:r.data?.complete,warnings:r.data?.warnings,engine:r.data?.engine,engineVersion:r.data?.engineVersion}));
-    return JSON.stringify({epoch:sourceEpoch,input:records(fileRecords),reference:records(referenceRecords)});
+  function checkLLMConnection(config) {
+    const settings=WCLLM.normalizeSettings(config);
+    if(!navigator.onLine)throw Object.assign(Error('오프라인에서는 이 LLM 카드를 실행할 수 없습니다. 인터넷 연결 후 다시 실행하세요.'),{code:'OFFLINE'});
+    if(WCLLM.needsDirectConsent(settings))throw Object.assign(Error('LLM 설정에서 OpenAI 직접 연결을 허용한 뒤 다시 실행하세요.'),{code:'DIRECT_CONSENT'});
+    if(new URL(settings.baseUrl).hostname==='api.openai.com'&&!settings.apiKey)throw Object.assign(Error('LLM 설정에서 OpenAI API 키를 입력한 뒤 다시 실행하세요.'),{code:'API_KEY'});
+    return WCLLM.endpoint(settings);
   }
-  function reviewSources() {
-    const rows=[];
-    for(const n of allNodes()){
-      const cfg=n.config||{},c=byId[n.card];
-      if(c.cat==='입력'){
-        const file=files.get(n.id),text=cfg.text||'';
-        if(n.card==='in_keyboard'?!text.trim():!file){selected=n.id;renderAll();toast('실제 입력 원문 또는 파일을 먼저 선택하세요.');return;}
-        const extracted=fileRecords.get(n.id)?.data;rows.push({label:'입력 · '+c.name,detail:file?file.name+' · '+file.size.toLocaleString()+' bytes · '+coverageSummary(extracted):text.length.toLocaleString()+'자',text:extracted?.text||text});
-        if(extracted?.warnings?.length)rows.push({label:'입력 추출 안내',detail:extracted.warnings.join(' · '),text:''});
-      }
-      if(c.cat==='심사품질'||n.card==='txt_bundle'||cfg.referenceText||cfg.reference||cfg.referenceSource){
-        const reference=cfg.referenceText||cfg.reference||'',source=cfg.referenceSource;
-        rows.push({label:c.name,detail:'대상: '+(cfg.documentLabel||'이름 미확인')+' · 기준일: '+(cfg.documentDate||'미확인')+' · 단계: '+(WCQuality.STAGES?.[cfg.documentStage]||'미확인'),text:''});
-        rows.push({label:'보조자료 · '+(cfg.referenceLabel||c.name),detail:(reference?reference.length.toLocaleString()+'자':'미제공 · 필요한 판단은 확인 불가로 남김')+' · 기준일: '+(cfg.referenceDate||'미확인'),text:reference,textLabel:source?.referenceEdited?'편집한 보조자료 확인':'원문 확인'});
-        if(source){
-          rows.push({label:'원본 첨부 · '+source.displayName,detail:referenceOrigin(source)+' · '+coverageSummary(referenceRecords.get(n.id)?.data),text:''});
-          if(source.warnings?.length)rows.push({label:'보조자료 추출 안내',detail:source.warnings.join(' · '),text:''});
-        }
-      }
-    }
-    const approval={snapshot:JSON.stringify(snapshotNodes(steps)),sourceSnapshot:sourceReviewSnapshot(),sampleKey,inputFiles:new Map(files)};
-    dialog('<h2 id="dialogTitle">실제 업무 자료 확인</h2><p>같은 사건의 자료인지, 각 검토에 맞는 판본인지 확인하세요. 문서명·기준일은 입력한 값이며 자동 검증한 정보가 아닙니다.</p>'+(allNodes().some(n=>byId[n.card].llm)?'<p>전송 대상 <code>'+esc(WCLLM.endpoint(settings))+'</code></p>':'')+'<div class="source-review-list">'+rows.map(row=>'<section class="source-review-item"><b>'+esc(row.label)+'</b><p>'+esc(row.detail)+'</p>'+(row.text?'<details><summary>'+esc(row.textLabel||'원문 확인')+' · '+row.text.length.toLocaleString()+'자</summary><pre>'+esc(row.text)+'</pre></details>':'')+'</section>').join('')+'</div><label class="source-acknowledgement"><input id="sourceAcknowledgement" type="checkbox"> 입력·보조자료가 같은 사건의 의도한 판본임을 확인했고, 미제공·미확인 자료를 확인했습니다.</label><div class="close-row"><button class="quiet" data-close>돌아가서 수정</button><button class="primary" id="confirmSourcesBtn" disabled>확인하고 실행</button></div>');
-    $('sourceAcknowledgement').onchange=()=>{$('confirmSourcesBtn').disabled=!$('sourceAcknowledgement').checked;};
-    $('confirmSourcesBtn').onclick=()=>{
-      if(!$('sourceAcknowledgement').checked||running)return;
-      if(!matchesSourceReview(approval)){
-        closeDialog();toast('자료가 변경되었습니다. 실행을 눌러 변경된 목록을 다시 확인하세요.');return;
-      }
-      closeDialog();runPipeline(approval);
-    };
+  function reviewTransmission(node,input,reference,endpoint,signal,qualityReview) {
+    const cfg=node.config||{},card=byId[node.card],source=cfg.referenceSource;
+    const rows=WCEngine.documentSources(input).map(doc=>'<li>'+esc(doc.displayName||'입력 자료')+(doc.warnings?.length?' · '+esc(doc.warnings.join(' · ')):'')+'</li>');
+    const preview=(label,text)=>text?'<details><summary>'+label+' · '+text.length.toLocaleString()+'자</summary><pre>'+esc(text)+'</pre></details>':'';
+    const attached=source?'<p>'+esc(source.displayName)+' · '+esc(referenceOrigin(source))+' · '+esc(coverageSummary(referenceRecords.get(node.id)?.data))+'</p>':'';
+    const statement=qualityReview?'입력·보조자료가 같은 사건의 의도한 판본임을 확인했고, 미제공·미확인 자료를 확인했습니다.':'표시된 서버로 이 카드의 입력과 보조자료를 전송하는 데 동의합니다.';
+    return new Promise(resolve=>{
+      if(signal.aborted){resolve(false);return;}
+      const modal=$('dialog');
+      const finish=accepted=>{
+        modal.removeEventListener('close',cancel);
+        signal.removeEventListener('abort',cancel);
+        if(modal.open)closeDialog();
+        resolve(accepted);
+      };
+      const cancel=()=>finish(false);
+      dialog('<h2 id="dialogTitle">'+(qualityReview?'실제 업무 자료 확인':'LLM 전송 확인')+'</h2><p>'+esc(node.path||'작업')+' · '+esc(card.name)+'</p>'+
+        '<p>전송 대상 <code>'+esc(endpoint)+'</code></p><p>이번 실행에서 이 카드가 반복되면 같은 서버로 후속 입력을 보냅니다.</p>'+
+        (qualityReview?'<p>문서명·기준일은 입력한 값입니다. 대상 '+esc(cfg.documentLabel||'이름 미확인')+' · 기준일 '+esc(cfg.documentDate||'미확인')+' · 단계 '+esc(WCQuality.STAGES?.[cfg.documentStage]||'미확인')+'</p>':'')+
+        '<div class="source-review-list">'+(rows.length?'<ul>'+rows.join('')+'</ul>':'')+preview('현재 카드 입력 확인',input?.text)+
+        attached+(reference?'<p>보조자료 '+esc(cfg.referenceLabel||card.name)+' · 기준일 '+esc(cfg.referenceDate||'미확인')+'</p>'+
+        preview('보조자료 확인',reference):'<p>이 카드에 제공된 보조자료 없음</p>')+'</div>'+
+        '<label class="source-acknowledgement"><input id="sourceAcknowledgement" type="checkbox"> '+statement+'</label>'+
+        '<div class="close-row"><button class="quiet" data-close>전송 취소</button><button class="primary" id="confirmSourcesBtn" disabled>확인하고 전송</button></div>');
+      modal.addEventListener('close',cancel,{once:true});
+      signal.addEventListener('abort',cancel,{once:true});
+      $('sourceAcknowledgement').onchange=()=>{$('confirmSourcesBtn').disabled=!$('sourceAcknowledgement').checked;};
+      $('confirmSourcesBtn').onclick=()=>{if($('sourceAcknowledgement').checked&&!signal.aborted)finish(true);};
+    });
   }
   function closeDrawer(id,restoreFocus=true) {
     $(id).hidden=true;
@@ -1303,13 +1318,13 @@
   }
   function refreshInputStudio() {
     if(!inputFlow)return;
-    const issues=uiValidation();
+    const deferred=deferredSources(),issues=uiValidation(deferred);
     const choices=inputCards();
     const html=choices.map(n=>{
       const record=referenceRecords.get(n.id);
       const status=inputReadiness(n)?.label||(record?sourceStateLabel(record.status):
         n.config.referenceText?.trim()?'보조자료 준비':referenceRequired(n)?'보조자료 필요 · 필수':'보조자료 미제공');
-      return '<button class="quiet" data-input-card="'+esc(n.id)+'" aria-pressed="'+(n.id===selected)+'">'+esc(byId[n.card].name)+' · '+esc(status)+'</button>';
+      return '<button class="quiet" data-input-card="'+esc(n.id)+'" aria-pressed="'+(n.id===selected)+'">'+esc(byId[n.card].name)+' · '+esc(status)+(deferred.has(n.id)?' · 경로 진입 시 확인':'')+'</button>';
     }).join('');
     if(inputFlow.choiceHTML!==html){
       inputFlow.choiceHTML=html;
@@ -1317,12 +1332,12 @@
     }
     let destination='로컬 처리';
     if(allNodes().some(n=>byId[n.card].llm)){
-      destination=navigator.onLine?'전송 대상 '+WCLLM.endpoint(settings):'오프라인 · LLM에 연결하려면 인터넷이 필요합니다.';
+      destination='LLM 카드 실행 시 연결 상태와 전송 대상 '+WCLLM.endpoint(settings)+'를 확인합니다.';
     }
     $('inputDestination').textContent=issues[0]?.msg||destination;
     $('stopInputRead').hidden=!hasPendingSources();
     $('continueRun').hidden=!inputFlow.run;
-    $('continueRun').disabled=!!issues.length||sourcesNotReady();
+    $('continueRun').disabled=!!issues.length;
   }
   function selectInputCard(id) {
     select(id,false);
@@ -1345,18 +1360,9 @@
     renderInspector();
   }
   function confirmStudioRun() {
-    if(running||!inputFlow?.run||sourcesNotReady())return;
+    if(running||!inputFlow?.run)return;
     if(uiValidation().length)return refreshInputStudio();
-    const hasLLM=allNodes().some(n=>byId[n.card].llm);
-    if(hasLLM&&!navigator.onLine)return toast('오프라인에서는 LLM 카드를 실행할 수 없습니다.');
-    if(hasLLM&&WCLLM.needsDirectConsent(settings)){
-      closeInputStudio();showSettings();toast('OpenAI 직접 연결 허용 및 API 키를 먼저 설정하세요.');return;
-    }
-    if(hasLLM&&new URL(settings.baseUrl).hostname==='api.openai.com'&&!settings.apiKey){
-      closeInputStudio();showSettings();toast('OpenAI API 키를 입력하세요.');return;
-    }
     closeInputStudio();
-    if(hasQuality()&&!isPractice())return reviewSources();
     return runPipeline();
   }
 
@@ -1588,21 +1594,20 @@
   }
   function execute() {
     if(running)return;
-    if(WCEngine.validate(steps,{allowMissingSources:true}).length)return showValidation();
+    if(structureIssues().length)return showValidation();
     const available=inputCards();
-    const first=available.find(n=>inputReadiness(n)?.issue)||available[0];
+    const retryNode=currentRun?.errorCode==='SOURCE_REQUIRED'?currentRun.trace.failure?.nodeId:null;
+    const first=available.find(n=>inputReadiness(n)?.issue)||available.find(n=>n.id===retryNode&&sourceIssue(n))||available[0];
     if(first)showInputStudio(first.id,true);
   }
-  function matchesSourceReview(approval) {
-    return !!approval&&!sourcesNotReady()&&approval.sourceSnapshot===sourceReviewSnapshot()&&approval.sampleKey===sampleKey&&approval.snapshot===JSON.stringify(snapshotNodes(steps))&&approval.inputFiles.size===files.size&&[...approval.inputFiles].every(([id,file])=>files.get(id)===file);
-  }
-  async function runPipeline(approval=null) {
-    if(running)return;if(sourcesNotReady())return toast('입력·보조 문서를 읽는 중이거나 확인이 필요합니다. 카드 설정에서 상태를 확인하세요.');const errors=uiValidation();if(errors.length)return showValidation();
-    if(hasQuality()&&!isPractice()&&!matchesSourceReview(approval))return reviewSources();
-    const hasLLM=allNodes().some(n=>byId[n.card].llm);
-    if(hasLLM){try{WCLLM.normalizeSettings(settings);if(!navigator.onLine||WCLLM.needsDirectConsent(settings))return toast('LLM 연결 설정을 확인하세요.');}catch(e){toast(e.message);showSettings();return;}}
+  async function runPipeline() {
+    if(running)return;
+    if(uiValidation().length)return showValidation();
+    // Pending extraction cannot modify the run's source snapshot. Required inputs are already ready.
+    abortSourceReads();
     resetRun();running=true;controller=new AbortController();const runController=controller,runSettings={...settings};
-    const record={schemaVersion:1,runId:WCEngine.newRunId(),workId,title,fileBase:baseName(),startedAt:new Date().toISOString(),status:'preparing',outputSerial:0,sourceCatalog:[],sourceIds:[],events:[],drafts:[],reviews:[],...(hasLLM?{model:runSettings.model,apiMode:runSettings.apiMode,transport:runSettings.transport}:{})};
+    const authorizedNodes=new Set(),qualityReview=hasQuality()&&!isPractice();
+    const record={schemaVersion:1,runId:WCEngine.newRunId(),workId,title,fileBase:baseName(),startedAt:new Date().toISOString(),status:'preparing',outputSerial:0,sourceCatalog:[],sourceIds:[],events:[],drafts:[],reviews:[]};
     record.trace=WCEngine.createExecutionTrace(steps,record.runId);record.followExecution=true;record.previewPinned=false;record.previewNodeId=selected;
     currentRun=record;runRecords.unshift(record);view='result';runText='실행 준비';log('파이프라인 실행 시작 · '+record.runId);
     const active=()=>running&&currentRun===record&&controller===runController;
@@ -1614,11 +1619,29 @@
       record.designDigest=await WCEngine.digestText(JSON.stringify(snapshotNodes(steps)),runController.signal);
       if(runController.signal.aborted){const error=Error('사용자가 실행을 중단했습니다.');error.name='AbortError';throw error;}
       if(!active())return;
-      if(hasQuality()&&!isPractice()&&!matchesSourceReview(approval))throw Error('자료가 변경되었습니다. 변경된 목록을 다시 확인하세요.');
-      if(approval)record.sourceReview={acknowledgedAt:new Date().toISOString(),designDigest:record.designDigest};
       record.status='running';runText='실행 시작';
       const execution=await WCEngine.execute(steps,{
         runId:record.runId,signal:runController.signal,allowNet:storage.allowNet,llmSettings:runSettings,getInput,
+        beforeNode:node=>{
+          const issue=sourceIssue(node);
+          if(issue)throw Object.assign(Error(issue+' 해당 카드에 자료를 준비한 뒤 다시 실행하세요.'),{code:'SOURCE_REQUIRED'});
+        },
+        beforeLLM:async({node,input,reference,referenceSource,meta})=>{
+          const endpoint=checkLLMConnection(runSettings);
+          if(authorizedNodes.has(node.id))return;
+          record.status='waiting-review';runText='LLM 전송 확인 대기';renderExecutionDisplay();renderVault();
+          const accepted=await reviewTransmission(node,input,reference,endpoint,runController.signal,qualityReview);
+          const at=new Date().toISOString();
+          record.reviews.push({kind:'llm-transmission',card:node.card,executionId:meta.executionId,path:node.path,
+            decision:accepted?'approved':runController.signal.aborted?'cancelled':'rejected',at,
+            sourceIds:[...new Set(WCEngine.documentSources(input,referenceSource).map(doc=>doc.sourceId).filter(Boolean))]});
+          if(!accepted)throw Object.assign(Error('LLM 전송을 취소했습니다.'),{code:'REVIEW_REJECTED'});
+          checkLLMConnection(runSettings);
+          authorizedNodes.add(node.id);
+          if(qualityReview&&!record.sourceReview)record.sourceReview={acknowledgedAt:at,designDigest:record.designDigest};
+          Object.assign(record,{model:runSettings.model,apiMode:runSettings.apiMode,transport:runSettings.transport,status:'running'});
+          runText=byId[node.card].name+' 실행 중';renderExecutionDisplay();
+        },
         getReferenceEvidence:(node,text)=>{
           const input=referenceRecords.get(node.id);
           return input?.originalText===text?input.data:null;
