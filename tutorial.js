@@ -20,8 +20,13 @@ window.WCTutorial = function (app) {
     const saved=JSON.parse(localStorage.getItem(key));
     for(const {id} of courses){
       const item=saved?.[id];
-      if(Number.isInteger(item?.step))history[id]={step:item.step,complete:item.complete===true,
-        skipped:Array.isArray(item.skipped)?item.skipped.filter(Number.isInteger):[]};
+      // Older v1 entries stored the current step alongside the completion flag.
+      const attempt=item?.attempt??(item?.complete===false?item:null);
+      if(item?.complete===true||Number.isInteger(attempt?.step)){
+        history[id]={complete:item.complete===true,attempt:Number.isInteger(attempt?.step)?{
+          step:attempt.step,skipped:Array.isArray(attempt.skipped)?attempt.skipped.filter(Number.isInteger):[]
+        }:null};
+      }
     }
   }catch{}
   function persist(){
@@ -31,10 +36,13 @@ window.WCTutorial = function (app) {
     book.innerHTML='<div class="lesson-intro"><img src="assets/robot-happy.webp" alt="큐리" width="64"><h2>작은 업무부터 하나씩<br>만들어 볼까요?</h2></div>'+
       courses.map(c=>{
         const record=history[c.id];
-        const state=record?.complete?'완료':record?'진행 중 · '+record.step+'단계':'';
+        const current=active?.course===c;
+        const attempt=record?.attempt;
+        const state=[record?.complete?'학습 완료':'',attempt?.skipped.length?'건너뜀':'',
+          attempt?(current?'진행 중 · '+attempt.step+'단계':'재시작 필요'):''].filter(Boolean).join(' · ');
         return '<article><img src="assets/'+c.image+'.webp" alt=""><div><h3>'+c.id+'. '+c.title+'</h3><p>'+c.description+'</p>'+
           '<small>약 '+c.minutes+'분 · '+(c.ai?'실제 AI 필요 · 응답 시간 별도':'로컬 처리')+'</small></div>'+
-          '<footer><span>'+state+'</span><button class="quiet" data-lesson="'+c.id+'">'+(active?.course===c?'안내로 돌아가기':'시작하기')+'</button></footer></article>';
+          '<footer><span>'+state+'</span><button class="quiet" data-lesson="'+c.id+'">'+(current?'안내로 돌아가기':record?.complete?'다시 학습하기':attempt?'다시 시작':'시작하기')+'</button></footer></article>';
       }).join('')+'<button class="quiet" id="resetLearning">학습 기록 초기화</button>';
     book.closest('aside').scrollTop=0;
     book.querySelector('button').focus({preventScroll:true});
@@ -42,8 +50,10 @@ window.WCTutorial = function (app) {
   function closeLibrary(){find('[data-close-drawer="toolDrawer"]').click();}
   book.onclick=e=>{
     if(e.target.id==='resetLearning'){
-      history={};persist();library();
-      app.toast('학습 기록을 초기화했습니다.');return;
+      history={};
+      if(active)active.recording=false;
+      persist();library();
+      app.toast(active?'기록을 초기화했습니다. 새 실습부터 다시 기록합니다.':'학습 기록을 초기화했습니다.');return;
     }
     const course=courses[Number(e.target.dataset.lesson)-1];
     if(!course)return;
@@ -67,7 +77,7 @@ window.WCTutorial = function (app) {
       if(busy())return;
       app.closeDialog();clear();
       app.changeLesson(course.id===2?null:course.recipe);
-      active={course,work:app.read().workId,loaded:course.id!==2,skipped:new Set(),choices:new Set(),
+      active={course,recording:true,completed:false,work:app.read().workId,loaded:course.id!==2,skipped:new Set(),choices:new Set(),
         received:new Set(),history:[],hidden:false,back:0,hint:false};
       $('studioRoot').classList.add('learning');
       refresh();frame=requestAnimationFrame(track);
@@ -107,6 +117,7 @@ window.WCTutorial = function (app) {
   }
   function next(s){
     const a=active,c=a.course,id=c.id;
+    if(a.completed)return guide('#tutorialBtn',c.description+' 이제 직접 활용해 보세요.');
     const [first,second,third]=s.steps;
     const todo=[];
     function step(done,action){todo.push({done,action});}
@@ -215,9 +226,19 @@ window.WCTutorial = function (app) {
     }
     const finished=a.index<0&&instruction===base&&!modal;
     const step=a.index<0?a.total:a.index+1;
-    const status=history[c.id];
-    if(status?.step!==step||status?.complete!==Boolean(finished&&!a.skipped.size)||status?.skipped.length!==a.skipped.size){
-      history[c.id]={step,complete:finished&&!a.skipped.size,skipped:[...a.skipped]};persist();
+    // A completed attempt remains closed. Modals, connectivity and later edits
+    // may affect guidance, but only a new attempt can record progress again.
+    if(!a.completed&&a.recording&&!modal){
+      const record=history[c.id]??={complete:false,attempt:null};
+      if(finished&&!a.skipped.size){
+        a.completed=true;
+        record.complete=true;
+        record.attempt=null;
+        persist();
+      }else if(record.attempt?.step!==step||record.attempt.skipped.length!==a.skipped.size){
+        record.attempt={step,skipped:[...a.skipped]};
+        persist();
+      }
     }
     if(!modal&&!a.back&&a.history.at(-1)?.message!==instruction.message){
       a.history.push(instruction);if(a.history.length>40)a.history.shift();

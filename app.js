@@ -184,10 +184,10 @@
     toastTimer=setTimeout(()=>{node.classList.remove('show');node.hidePopover?.();},4500);
   }
   let ordinary=null,lessonUI;
-  function saveLocal() {
+  function saveLocal(designs=storage.saved) {
     clearTimeout(persistTimer);persistTimer=null;
     try {
-      localStorage.setItem(STATE_KEY,JSON.stringify({saved:storage.saved.map(WCDesigns.sanitizeDesign),count:storage.count,allowNet:storage.allowNet,
+      localStorage.setItem(STATE_KEY,JSON.stringify({saved:designs.map(WCDesigns.sanitizeDesign),count:storage.count,allowNet:storage.allowNet,
         last:ordinary?.design||WCDesigns.sanitizeDesign(currentDesign())}));
       $('saveState').hidden=true;
       return true;
@@ -2034,11 +2034,12 @@
     };
   }
   function showSaved() {
-    dialog('<h2 id="dialogTitle">나의 설계도</h2><p>설계도는 현재 브라우저에 저장됩니다. JSON으로 내보내면 다른 PC에서도 사용할 수 있습니다. 기존 v2/v3 설계도도 가져올 수 있습니다.</p>'+
-      (storage.saved.length?storage.saved.map((d,i)=>'<div class="saved-row"><strong>'+esc(d.name)+'</strong><small>'+WCDesigns.sanitizeNodes(d.steps||d.cards).length+'개 최상위 카드</small><button class="quiet" data-load="'+i+'" '+(running?'disabled':'')+'>불러오기</button><button class="quiet danger" data-delete-design="'+i+'">삭제</button></div>').join(''):'<div class="empty">저장된 설계도가 없습니다.</div>')+
+    const notice=ordinary?'<p>학습 중에는 설계도를 삭제할 수 없습니다. 종료 후 관리해 주세요.</p>':'';
+    dialog('<h2 id="dialogTitle">나의 설계도</h2>'+notice+'<p>설계도는 현재 브라우저에 저장됩니다. JSON으로 내보내면 다른 PC에서도 사용할 수 있습니다. 기존 v2/v3 설계도도 가져올 수 있습니다.</p>'+
+      (storage.saved.length?storage.saved.map((d,i)=>'<div class="saved-row"><strong>'+esc(d.name)+'</strong><small>'+WCDesigns.sanitizeNodes(d.steps||d.cards).length+'개 최상위 카드</small><button class="quiet" data-load="'+i+'" '+(running?'disabled':'')+'>불러오기</button><button class="quiet danger" data-delete-design="'+i+'" '+(ordinary?'disabled':'')+'>삭제</button></div>').join(''):'<div class="empty">저장된 설계도가 없습니다.</div>')+
       '<div class="close-row"><button class="quiet" id="importDesign" '+(running?'disabled':'')+'>JSON 가져오기</button><button class="quiet" id="exportCurrent" '+(!steps.length?'disabled':'')+'>현재 설계도 내보내기</button><button class="quiet" id="exportDesigns">전체 백업</button><button class="quiet" data-close>닫기</button></div>');
     $('dialogBody').querySelectorAll('[data-load]').forEach(b=>b.onclick=()=>{const design=storage.saved[Number(b.dataset.load)];if(design)replaceWork(()=>{loadDesign(design);closeDrawer('toolDrawer',false);});});
-    $('dialogBody').querySelectorAll('[data-delete-design]').forEach(b=>b.onclick=()=>{storage.saved.splice(Number(b.dataset.deleteDesign),1);saveLocal();showSaved();});
+    $('dialogBody').querySelectorAll('[data-delete-design]').forEach(b=>b.onclick=()=>{if(ordinary)return;storage.saved.splice(Number(b.dataset.deleteDesign),1);saveLocal();showSaved();});
     $('importDesign').onclick=()=>{$('importPicker').value='';$('importPicker').click();};
     $('exportCurrent').onclick=()=>download(new Blob([WCDesigns.exportDesigns([currentDesign()])],{type:'application/json'}),'workcraft-design-v4.json');
     $('exportDesigns').onclick=()=>download(new Blob([WCDesigns.exportDesigns(storage.saved)],{type:'application/json'}),'workcraft-designs-v4.json');
@@ -2173,10 +2174,49 @@
   });
   $('filePicker').onchange=e=>{const file=e.target.files[0];e.target.value='';if(file)return attachFile(fileTarget,file);};
   $('refPicker').onchange=e=>{const file=e.target.files[0];e.target.value='';if(file)return attachReference(referenceTarget,file);};
+  function importLessonDesigns(imported) {
+    const previous=storage.saved;
+    if(previous.length+imported.length>40){
+      dialog('<h2 id="dialogTitle">가져오기를 취소했습니다</h2><p>보관함은 최대 40개입니다. 남은 자리 '+(40-previous.length)+'개에 맞춰 JSON을 선택하세요. 기존 설계도는 그대로입니다.</p><button class="quiet" data-close>닫기</button>');
+      return;
+    }
+    const names=new Set(previous.map(d=>d.name)),changes=[];
+    const entries=imported.map(entry=>{
+      let name=entry.name;
+      for(let i=1;names.has(name);i++){
+        const suffix=' (학습 '+i+')';
+        name=entry.name.slice(0,80-suffix.length).trimEnd()+suffix;
+      }
+      names.add(name);
+      if(name!==entry.name)changes.push('<li>'+esc(entry.name)+' → '+esc(name)+'</li>');
+      return {...entry,name};
+    });
+    function commit(){
+      if(!ordinary||running||storage.saved!==previous)return;
+      const candidate=[...entries,...previous];
+      if(!saveLocal(candidate)){
+        dialog('<h2 id="dialogTitle">가져오기에 실패했습니다</h2><p>설계도 보관함은 변경되지 않았습니다. 저장 공간을 확인한 뒤 다시 시도하세요.</p><button class="quiet" data-close>닫기</button>');
+        return;
+      }
+      storage.saved=candidate;
+      showSaved();toast(entries.length+'개 설계도를 가져왔습니다.');
+    }
+    if(!changes.length)return commit();
+    dialog('<h2 id="dialogTitle">같은 이름의 설계도가 있습니다</h2><p>기존 설계도를 유지하고 새 이름으로 가져올까요?</p><ul>'+changes.join('')+'</ul>'+
+      '<div class="close-row"><button class="quiet" data-close autofocus>가져오기 취소</button><button class="primary" id="importCopies">새 이름으로 가져오기</button></div>');
+    $('importCopies').onclick=commit;
+  }
   $('importPicker').onchange=async e=>{
-    const file=e.target.files[0];if(!file||running)return;
-    try{if(file.size>2000000)throw Error('설계도 파일은 최대 2MB입니다.');const imported=WCDesigns.importDesigns(await file.text());storage.saved=[...imported,...storage.saved].filter((d,i,a)=>a.findIndex(x=>x.name===d.name)===i).slice(0,40);saveLocal();showSaved();toast(imported.length+'개 설계도를 가져왔습니다.');}
-    catch(err){toast(err.message);}
+    const file=e.target.files[0],session=ordinary,work=workId;
+    if(!file||running)return;
+    try{
+      if(file.size>2000000)throw Error('설계도 파일은 최대 2MB입니다.');
+      const imported=WCDesigns.importDesigns(await file.text());
+      if(session!==ordinary||work!==workId||running)return toast('작업이 바뀌어 가져오기를 취소했습니다.');
+      if(ordinary)return importLessonDesigns(imported);
+      storage.saved=[...imported,...storage.saved].filter((d,i,a)=>a.findIndex(x=>x.name===d.name)===i).slice(0,40);
+      saveLocal();showSaved();toast(imported.length+'개 설계도를 가져왔습니다.');
+    }catch(err){toast(err.message);}
   };
   function dragStart(e) {
     if(running||e.target.closest('input,textarea,select'))return;

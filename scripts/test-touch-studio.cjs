@@ -949,6 +949,8 @@ async function tutorialStudio(browser,origin){
     await page.locator('#outputStudio').waitFor();
     await click('#closeOutputStudio');
   };
+  const learning=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('workcraft.learning.v1')));
+  const lessonStatus=id=>page.locator('[data-lesson="'+id+'"]').locator('..').innerText();
   const persisted=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('workcraft.pipeline.v3')).last);
   try{
     await page.goto(origin+'/workcraft/');
@@ -990,6 +992,19 @@ async function tutorialStudio(browser,origin){
     await run('튜토리얼 원문');
     await result();
     await message('학습 완료');
+    const earned=(await learning())[1];
+    assert.deepEqual(earned,{complete:true,attempt:null});
+    await click('[data-guide=save]');
+    await message('설계도 이름');
+    assert.deepEqual((await learning())[1],earned);
+    await click('#dialog [data-close]');
+    await message('학습 완료');
+    await click('#menuBtn');
+    await click('#settingsBtn');
+    await message('모델과 연결');
+    await click('#dialog [data-close]');
+    await message('학습 완료');
+    assert.deepEqual((await learning())[1],earned);
     await leave();
     assert.deepEqual(await persisted(),original);
     await click('#runBtn');
@@ -1091,6 +1106,8 @@ async function tutorialStudio(browser,origin){
     await click('#exitStudioBtn');
     await click('[data-guide=skip]');
     await message('TXT');
+    assert.equal((await learning())[1].complete,true);
+    assert.deepEqual((await learning())[1].attempt.skipped,[0]);
     await click('[data-guide=back]');
     await click('[data-guide=now]');
     await click('[data-guide=restart]');
@@ -1105,6 +1122,8 @@ async function tutorialStudio(browser,origin){
     assert.deepEqual(await persisted(),original);
     assert.equal(await page.locator('#coach').isVisible(),false);
     await click('#tutorialBtn');
+    assert.match(await lessonStatus(1),/학습 완료.*재시작 필요/);
+    assert.match(await lessonStatus(8),/학습 완료/);
     await click('#resetLearning');
     assert.equal(await page.evaluate(()=>localStorage.getItem('workcraft.learning.v1')),'{}');
     assert.deepEqual(errors,[]);
@@ -1141,8 +1160,92 @@ async function tutorialStudio(browser,origin){
       if(id===7)await shot('quality');
       await result();
       await message('학습 완료');
+      if(id===4){
+        await context.setOffline(true);
+        await page.waitForFunction(()=>!navigator.onLine);
+        await page.waitForTimeout(350);
+        assert.deepEqual((await learning())[4],{complete:true,attempt:null});
+        await message('학습 완료');
+        await context.setOffline(false);
+      }
       await leave();
     }
+    // Exercise both import entry points through Chromium's file chooser.
+    const saved=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('workcraft.pipeline.v3')).saved);
+    const upload=async(button,names)=>{
+      const picker=page.waitForEvent('filechooser');
+      await click(button);
+      const designs=names.map(name=>({name,steps:['in_keyboard','out_txt']}));
+      await (await picker).setFiles({name:'lesson.json',mimeType:'application/json',
+        buffer:Buffer.from(JSON.stringify({version:4,designs}))});
+    };
+    const closeSaved=async()=>{
+      await click('#dialog [data-close]');
+      await click('[data-close-drawer="toolDrawer"]');
+    };
+    const baseline=await saved();
+    assert.deepEqual(baseline.map(d=>d.name),['재사용할 설계도']);
+    await start(1);
+    await click('#designsBtn');
+    await click('#savedBtn');
+    assert(await page.locator('[data-delete-design]').isDisabled());
+    await upload('#importDesign',[baseline[0].name]);
+    await page.locator('#importCopies').waitFor();
+    await click('#dialog [data-close]');
+    assert.deepEqual(await saved(),baseline);
+    await upload('#importDesignBtn',[baseline[0].name]);
+    await click('#importCopies');
+    await page.locator('.saved-row').nth(1).waitFor();
+    const renamed=await saved();
+    assert.equal(renamed[0].name,baseline[0].name+' (학습 1)');
+    assert.deepEqual(renamed.slice(1),baseline);
+    await page.evaluate(()=>{
+      window.realSetItem=Storage.prototype.setItem;
+      Storage.prototype.setItem=function(key,value){
+        if(key==='workcraft.pipeline.v3')throw new DOMException('Full','QuotaExceededError');
+        return window.realSetItem.call(this,key,value);
+      };
+    });
+    await upload('#importDesign',['용량 오류 시험']);
+    await page.locator('#dialogTitle').filter({hasText:'실패'}).waitFor();
+    await page.evaluate(()=>Storage.prototype.setItem=window.realSetItem);
+    await click('#dialog [data-close]');
+    await click('#savedBtn');
+    assert.equal(await page.locator('.saved-row').count(),2);
+    assert.deepEqual(await saved(),renamed);
+    await upload('#importDesign',Array.from({length:38},(_,i)=>'보존 '+i));
+    await page.locator('.saved-row').nth(39).waitFor();
+    const full=await saved();
+    assert.deepEqual(full.slice(-2),renamed);
+    await upload('#importDesign',['초과 시험']);
+    await page.locator('#dialogBody').filter({hasText:'최대 40개'}).waitFor();
+    await closeSaved();
+    await leave();
+    assert.deepEqual(await saved(),full);
+    await click('#designsBtn');
+    await click('#savedBtn');
+    assert(await page.locator('[data-delete-design]').first().isEnabled());
+    await closeSaved();
+    await page.reload();
+    assert.deepEqual(await saved(),full);
+    await click('#tutorialBtn');
+    assert.match(await lessonStatus(4),/학습 완료/);
+    assert.match(await lessonStatus(1),/재시작 필요/);
+    await click('[data-lesson="1"]');
+    await click('#beginLesson');
+    await message('카드 보관함');
+    await click('#tutorialBtn');
+    await click('#resetLearning');
+    await click('[data-lesson="1"]');
+    await message('카드 보관함');
+    await page.waitForTimeout(300);
+    assert.deepEqual(await learning(),{});
+    await click('[data-guide=restart]');
+    await click('#beginLesson');
+    await message('카드 보관함');
+    assert.deepEqual((await learning())[1],{complete:false,attempt:{step:1,skipped:[]}});
+    await leave();
+    console.log('Tutorial import, deletion, rollback, offline completion, replay and reset passed.');
     assert.deepEqual(errors,[]);
     console.log('Tutorial controls, protection, 8 lessons and viewports passed.');
   }catch(error){
