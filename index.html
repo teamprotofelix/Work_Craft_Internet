@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#101c2d">
+  <meta name="description" content="자유롭게 펼치고 연결하는 업무 스케치북. 문서와 AI, 분기와 반복을 하나의 WorkCraft 캔버스에서 설계하세요.">
+  <title>WorkCraft · 스마트 워크 스케치북</title>
+  <link rel="icon" href="assets/blueprint.webp" type="image/webp">
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="sketchbook.css">
+</head>
+<body>
+<a class="skip-link" href="#workshop">스케치북으로 건너뛰기</a>
+<header class="topbar">
+  <a class="brand" href="#" aria-label="WorkCraft 스케치북 홈"><span class="brand-symbol" aria-hidden="true"><span class="studio-sprite sprite-canvas"></span></span><span><strong>WorkCraft<span class="brand-dot">.</span></strong><small>SMART WORK CENTER</small></span></a>
+  <div class="workspace-marker"><span></span>스케치북 워크스페이스</div>
+  <div class="topright"><span id="connectionBadge" class="mode"></span><button id="settingsBtn" class="quiet">⚙ LLM 설정</button><button id="helpBtn" class="quiet">? 사용 안내</button></div>
+</header>
+<main class="shell">
+  <details class="intro-collapsible"><summary>WorkCraft 소개</summary><section class="hero" aria-labelledby="welcomeTitle">
+    <div class="hero-copy"><div class="eyebrow">A SPACE FOR YOUR NEXT IDEA</div><h1 id="welcomeTitle">생각을 펼치고, <span>업무를 연결하세요.</span></h1><p>카드를 자유롭게 배치하고 연결해 나만의 작업 흐름을 만드세요.</p></div>
+    <div class="hero-art"><span class="hero-art-copy"><strong>당신의 아이디어가<br>하나의 흐름이 되도록.</strong><small>KOBI · WORKFLOW ASSISTANT</small></span><img class="hero-bot" id="heroBot" src="assets/robot-builder.webp" alt="작업 조수 코비"></div>
+  </section></details>
+  <section class="recipes" aria-label="추천 설계도"><div class="recipe-heading"><span class="eyebrow">QUICK START</span><h2>설계도에서 시작</h2><button id="savedBtn" class="text-button">나의 설계도 ↗</button></div><div id="recipes" class="recipe-grid"></div></section>
+  <div class="work-layout">
+    <aside class="library panel" aria-labelledby="libraryTitle"><div class="sectionline"><div><span class="eyebrow">YOUR BUILDING BLOCKS</span><h2 id="libraryTitle">카드 보관함</h2></div><span id="libCount" class="counter"></span></div><label class="sr-only" for="cardSearch">카드 검색</label><input id="cardSearch" type="search" placeholder="번역, PDF, 분기…" autocomplete="off"><div id="filters" class="filters" aria-label="카드 분류"></div><p class="muted small" id="libraryHint">카드를 누르거나 스케치북으로 끌어 놓으세요.</p><div id="cardList" class="card-list"></div><div class="library-foot"><span class="studio-sprite sprite-library" aria-hidden="true"></span><span>아이디어에 필요한 카드를<br>하나씩 연결해 보세요.</span></div></aside>
+    <section class="work-area" aria-label="작업 공간">
+      <section class="panel workshop" id="workshop" tabindex="-1"><div class="sectionline workshop-heading"><div class="workshop-title"><span class="eyebrow">WORKFLOW SKETCHBOOK</span><h2 id="pipelineTitle">새 작업</h2></div><div class="actions"><button id="undoBtn" class="quiet" title="마지막 편집 되돌리기">↶ 되돌리기</button><button id="newBtn" class="quiet">＋ 새 작업</button><button id="saveBtn" class="quiet" title="카드와 설정만 저장 · 원문·결과 제외">▣ 설계도 저장</button><button id="exportWorkBtn" class="quiet">↓ 현재 작업 내보내기</button></div></div><div class="workspace-status"><div class="view-switch" role="group" aria-label="작업 공간 보기"><button id="canvasViewBtn" class="active" aria-pressed="true">⌘ 스케치북</button><button id="listViewBtn" aria-pressed="false">☷ 순서 보기</button></div><span class="muted small" id="stepCount"></span><div class="run-actions"><button id="stopBtn" class="secondary" disabled>■ 중단</button><button id="runBtn" class="primary">▶ 파이프라인 실행</button></div></div><div class="subline"><button id="validity" class="validity" title="연결과 입력 자료 점검 · 오류 위치로 이동"></button><button id="openCardSettings" class="quiet" disabled aria-controls="detailPanel">선택 카드 설정 열기</button></div><div id="executionTools" class="execution-tools" hidden><div class="execution-buttons"><button id="traceFollow" class="quiet" aria-pressed="false" disabled>자동 따라가기 꺼짐</button><button id="traceJump" class="quiet" disabled>현재 카드로 이동</button></div><p id="traceLocation" class="execution-location"></p></div><div id="track" class="track" aria-label="파이프라인 스케치북"></div><div id="insertHint" class="insert-hint"></div><div id="privacyNotice" class="privacy-notice"></div><p class="work-memory-note">설계도에는 카드와 설정만 저장됩니다. 새 작업은 입력을 비우고 이전 실행을 결과함에 남깁니다. 새로고침하거나 창을 닫으면 원문·첨부·결과가 지워집니다.<br><span id="workSourceBudget"></span></p><div class="pipeline-controls"><div class="progress-wrap"><div class="progress-info"><span id="runLabel" aria-live="polite">실행 대기</span><span id="progressText"></span></div><div class="progress" role="progressbar" aria-label="실행 진행률" aria-valuemin="0" aria-valuemax="100"><div id="progressBar"></div></div></div></div></section>
+      <div class="details-column"><div class="bottom-grid"><section class="panel inspect" id="detailPanel"><div class="sectionline"><div><span class="eyebrow">FINE-TUNE</span><h2 id="cardSettingsHeading" tabindex="-1">카드 설정</h2></div><div class="actions"><span id="selectedBadge" class="counter">—</span><button id="returnToCard" class="quiet" aria-label="선택 카드로 돌아가기">작업대로 ↑</button></div></div><div id="inspector"></div></section><section class="panel monitor"><div class="sectionline"><div><span class="eyebrow">LIVE OUTPUT</span><h2>실행 모니터</h2></div><div class="tabs"><button class="active" data-view="result">산출물</button><button data-view="log">실행 기록</button></div></div><div id="monitorContent"></div></section></div></div>
+      <section class="panel vault"><div class="sectionline"><div><span class="eyebrow">READY TO USE</span><h2>결과물 <span id="outputCount" class="counter">0</span></h2></div><div class="actions"><button id="diagnosticZipBtn" class="quiet">진단 ZIP 받기</button><button id="clearResultsBtn" class="quiet">결과 비우기</button><button id="clearCaseBtn" class="quiet danger">현재 사건 정리</button></div></div><p class="muted small">상단 숫자는 완료된 결과물 수입니다. 브라우저를 닫기 전에 필요한 파일을 내려받으세요.</p><div id="vaultList"></div></section>
+    </section>
+  </div>
+  <footer><span class="footer-brand">WorkCraft v4.2.0 · Sketchbook</span><span>설계도는 이 브라우저에 저장됩니다. 입력 문서와 결과는 자동 저장되지 않습니다.</span><span>AI 검토 결과는 원문과 함께 확인하세요.</span></footer>
+</main>
+<div id="toast" role="status" aria-live="polite"></div>
+<dialog id="dialog" aria-labelledby="dialogTitle"><div id="dialogBody"></div></dialog>
+<input id="filePicker" type="file" hidden><input id="refPicker" type="file" accept=".txt,.md,.csv,.pdf,.hwpx,.docx" hidden><input id="importPicker" type="file" accept=".json,application/json" hidden>
+<script src="version.js"></script><script src="quality.js"></script><script src="data.js"></script><script src="pdf.js"></script><script src="documents.js"></script><script src="sources.js"></script><script src="llm.js"></script><script src="engine.js"></script><script src="spatial.js"></script><script src="designs.js"></script><script src="sketchbook.js"></script><script src="work-packages.js"></script><script src="app.js"></script>
+</body>
+</html>

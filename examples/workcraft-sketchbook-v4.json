@@ -1,0 +1,104 @@
+{
+  "application": "WorkCraft",
+  "version": 4,
+  "designs": [
+    {
+      "name": "스케치북 · 문서 2종 만들기",
+      "steps": [
+        {
+          "card": "in_keyboard",
+          "config": {},
+          "position": {
+            "x": 0,
+            "y": 115
+          }
+        },
+        {
+          "card": "branch",
+          "config": {
+            "mode": "all",
+            "operator": "contains",
+            "value": ""
+          },
+          "position": {
+            "x": 340,
+            "y": 115
+          },
+          "branches": [
+            {
+              "name": "PDF 문서",
+              "steps": [
+                {
+                  "card": "txt_pdf",
+                  "config": {},
+                  "position": {
+                    "x": 680,
+                    "y": 0
+                  }
+                },
+                {
+                  "card": "out_pdf",
+                  "config": {},
+                  "position": {
+                    "x": 1020,
+                    "y": 0
+                  }
+                }
+              ]
+            },
+            {
+              "name": "HWPX 문서",
+              "steps": [
+                {
+                  "card": "txt_hwpx",
+                  "config": {},
+                  "position": {
+                    "x": 680,
+                    "y": 230
+                  }
+                },
+                {
+                  "card": "out_hwpx",
+                  "config": {},
+                  "position": {
+                    "x": 1020,
+                    "y": 230
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "sample": "meeting",
+      "sketchbook": {
+        "camera": {
+          "x": 99.82532751091702,
+          "y": 167.35807860262008,
+          "zoom": 0.6331877729257642
+        },
+        "frames": [
+          {
+            "id": "stage_input",
+            "title": "01 · 입력과 경로 설계",
+            "x": -55,
+            "y": 28,
+            "width": 694,
+            "height": 284,
+            "color": "teal"
+          },
+          {
+            "id": "stage_output",
+            "title": "02 · 문서 생성과 산출물",
+            "x": 625,
+            "y": -87,
+            "width": 694,
+            "height": 514,
+            "color": "blue"
+          }
+        ],
+        "snap": true
+      }
+    }
+  ]
+}

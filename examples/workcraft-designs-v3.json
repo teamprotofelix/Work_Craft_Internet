@@ -1,0 +1,302 @@
+{
+  "application": "WorkCraft",
+  "version": 3,
+  "designs": [
+    {
+      "name": "PDF · HWPX 함께 만들기",
+      "steps": [
+        {
+          "card": "in_keyboard",
+          "config": {}
+        },
+        {
+          "card": "branch",
+          "config": {
+            "mode": "all"
+          },
+          "branches": [
+            {
+              "name": "PDF 문서",
+              "steps": [
+                {
+                  "card": "txt_pdf",
+                  "config": {}
+                },
+                {
+                  "card": "out_pdf",
+                  "config": {}
+                }
+              ]
+            },
+            {
+              "name": "HWPX 문서",
+              "steps": [
+                {
+                  "card": "txt_hwpx",
+                  "config": {}
+                },
+                {
+                  "card": "out_hwpx",
+                  "config": {}
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "sample": "meeting"
+    },
+    {
+      "name": "LLM 번역",
+      "steps": [
+        {
+          "card": "in_keyboard",
+          "config": {}
+        },
+        {
+          "card": "llm_translate",
+          "config": {}
+        },
+        {
+          "card": "out_screen",
+          "config": {}
+        }
+      ],
+      "sample": null
+    },
+    {
+      "name": "문단별 문장 다듬기",
+      "steps": [
+        {
+          "card": "in_keyboard",
+          "config": {}
+        },
+        {
+          "card": "loop",
+          "config": {
+            "mode": "items",
+            "separator": "paragraph",
+            "maxItems": 20
+          },
+          "children": [
+            {
+              "card": "llm_polish",
+              "config": {}
+            }
+          ]
+        },
+        {
+          "card": "out_screen",
+          "config": {}
+        }
+      ],
+      "sample": null
+    },
+    {
+      "name": "LLM 특허 검토",
+      "steps": [
+        {
+          "card": "in_pdf",
+          "config": {}
+        },
+        {
+          "card": "pdf_txt",
+          "config": {}
+        },
+        {
+          "card": "claims",
+          "config": {}
+        },
+        {
+          "card": "llm_review",
+          "config": {}
+        },
+        {
+          "card": "gate",
+          "config": {}
+        },
+        {
+          "card": "out_screen",
+          "config": {}
+        }
+      ],
+      "sample": "patent"
+    },
+    {
+      "name": "특허 표현 점검",
+      "steps": [
+        {
+          "card": "in_pdf",
+          "config": {}
+        },
+        {
+          "card": "pdf_txt",
+          "config": {}
+        },
+        {
+          "card": "claims",
+          "config": {}
+        },
+        {
+          "card": "review",
+          "config": {}
+        },
+        {
+          "card": "txt_pdf",
+          "config": {}
+        },
+        {
+          "card": "out_pdf",
+          "config": {}
+        }
+      ],
+      "sample": "patent"
+    },
+    {
+      "name": "회의 후속 업무",
+      "steps": [
+        {
+          "card": "in_txt",
+          "config": {}
+        },
+        {
+          "card": "tasks",
+          "config": {}
+        },
+        {
+          "card": "report",
+          "config": {}
+        },
+        {
+          "card": "out_txt",
+          "config": {}
+        }
+      ],
+      "sample": "meeting"
+    },
+    {
+      "name": "조건에 따라 처리",
+      "steps": [
+        {
+          "card": "in_keyboard",
+          "config": {}
+        },
+        {
+          "card": "branch",
+          "config": {
+            "mode": "condition",
+            "operator": "contains",
+            "value": "긴급"
+          },
+          "branches": [
+            {
+              "name": "조건 충족 · 긴급",
+              "steps": [
+                {
+                  "card": "txt_template",
+                  "config": {
+                    "template": "[긴급 처리]\n{{text}}"
+                  }
+                },
+                {
+                  "card": "out_screen",
+                  "config": {}
+                }
+              ]
+            },
+            {
+              "name": "조건 불충족 · 일반",
+              "steps": [
+                {
+                  "card": "txt_template",
+                  "config": {
+                    "template": "[일반 처리]\n{{text}}"
+                  }
+                },
+                {
+                  "card": "out_screen",
+                  "config": {}
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "sample": null
+    },
+    {
+      "name": "공문 처리",
+      "steps": [
+        {
+          "card": "in_txt",
+          "config": {}
+        },
+        {
+          "card": "tasks",
+          "config": {}
+        },
+        {
+          "card": "report",
+          "config": {}
+        },
+        {
+          "card": "txt_pdf",
+          "config": {}
+        },
+        {
+          "card": "out_pdf",
+          "config": {}
+        }
+      ],
+      "sample": "notice"
+    },
+    {
+      "name": "민원 검토",
+      "steps": [
+        {
+          "card": "in_txt",
+          "config": {}
+        },
+        {
+          "card": "complaint",
+          "config": {}
+        },
+        {
+          "card": "gate",
+          "config": {}
+        },
+        {
+          "card": "out_txt",
+          "config": {}
+        }
+      ],
+      "sample": "complaint"
+    },
+    {
+      "name": "실적 자료 정리",
+      "steps": [
+        {
+          "card": "in_csv",
+          "config": {}
+        },
+        {
+          "card": "csv_txt",
+          "config": {}
+        },
+        {
+          "card": "report",
+          "config": {}
+        },
+        {
+          "card": "txt_pdf",
+          "config": {}
+        },
+        {
+          "card": "out_pdf",
+          "config": {}
+        }
+      ],
+      "sample": "stats"
+    }
+  ]
+}
