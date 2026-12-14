@@ -175,7 +175,7 @@
         const a=nodes.get(edge.from),b=nodes.get(edge.to);if(!a||!b)return '';
         const from={x:a.position.x+S.NODE_WIDTH,y:a.position.y+S.NODE_HEIGHT/2},to={x:b.position.x,y:b.position.y+S.NODE_HEIGHT/2};
         const mid={x:(from.x+to.x)/2,y:(from.y+to.y)/2-10},color=edge.kind==='branch'?'branch':edge.kind==='loop'?'loop':edge.kind==='join'?'join':'';
-        return '<g class="wire '+color+(a.status==='done'?' done':'')+'"><path d="'+this.wirePath(from,to)+'" marker-end="url(#boardArrow)"/>'+(edge.label?'<text x="'+mid.x+'" y="'+mid.y+'" text-anchor="middle">'+esc(edge.label)+'</text>':'')+'</g>';
+        return '<g class="wire '+color+(b.status==='skipped'?' skipped':b.status==='running'||b.status==='waiting'?' current':a.status==='done'?' done':'')+'"><path d="'+this.wirePath(from,to)+'" marker-end="url(#boardArrow)"/>'+(edge.label?'<text x="'+mid.x+'" y="'+mid.y+'" text-anchor="middle">'+esc(edge.label)+'</text>':'')+'</g>';
       }).join('');
     }
     // Fit and gesture math use the same viewport rectangle.

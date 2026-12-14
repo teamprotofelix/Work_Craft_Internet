@@ -1,0 +1,50 @@
+#lessons { padding:8px 3px 24px; }
+.lesson-intro,#lessons footer { display:flex; align-items:center; gap:12px; }
+#lessons h2 { font-size:19px; }
+#lessons article,#coach {
+  padding:14px; background:var(--studio-card); color:var(--ink); border:1px solid var(--studio-border);
+  border-radius:18px; display:grid; grid-template-columns:auto 1fr; gap:8px 12px;
+  box-shadow:0 3px 0 var(--studio-border),0 6px 18px var(--studio-depth);
+}
+#lessons article { margin:12px 0; }
+#lessons article img { width:56px;height:56px;object-fit:contain; }
+#lessons h3 { font-size:16px; margin:0; color:inherit; }
+#lessons p,#coach p { margin:4px 0; font-size:14px; line-height:1.5; color:inherit; }
+#lessons small { color:var(--studio-secondary); }
+#lessons footer { grid-column:1/-1; justify-content:space-between; padding:0; color:var(--studio-active-ink); }
+#lessons button,#coach button { min-height:36px; font-size:13px; }
+#lessons [data-lesson] { background:#006c64; color:white; border:none; border-radius:12px; }
+#coach {
+  position:fixed; z-index:10; bottom:16px; right:16px; width:min(400px,100vw - 88px); max-height:40dvh;
+  overflow:auto; align-items:center; padding:12px; font-size:15px; border-inline-start:4px solid #159587;
+}
+#coach.lesson-above { top:min(126px,20dvh); bottom:auto; }
+#coach img { object-fit:contain; }
+.lesson-controls { grid-column:1/-1; display:flex; flex-wrap:wrap; gap:3px; }
+#coach button { border:0; padding:5px 8px; background:var(--studio-hover); color:var(--ink); border-radius:10px; }
+#coach button:is(:hover,:focus-visible) { background:var(--studio-active); color:var(--studio-active-ink); outline:2px solid var(--studio-focus); }
+#coach:has([data-guide=show]) { width:auto; padding:3px; }
+#lessonRing {
+  position:fixed; z-index:12; pointer-events:none; border:3px solid #e8ac23; border-radius:13px;
+  box-shadow:0 0 0 2px #00776b,0 0 14px #ffc84e87;
+}
+#coach.lesson-inline {
+  position:static; width:auto; margin:6px; padding:6px 9px; box-shadow:none; flex:none;
+  grid-template-columns:auto 1fr auto; gap:6px; max-height:20dvh;
+}
+#coach.lesson-inline img { width:32px;height:32px; }
+#coach.lesson-inline .lesson-controls { grid-column:auto; }
+#coach.lesson-inline strong { font-size:12px; }
+.learning .wire.current path { stroke:#ed9824; stroke-width:4px; }
+.learning .wire.skipped,.learning .sketch-node.skipped { opacity:.52; }
+.learning .sketch-node.done .state::before { content:"✓ "; }
+.learning .sketch-node.waiting { outline:3px solid #e8ac23; }
+@media(max-width:600px) {
+  #tutorialBtn { font-size:10px; white-space:nowrap; }
+  #coach { right:7px; bottom:9px; padding:8px; gap:5px; width:calc(100vw - 76px); }
+  #coach img { width:34px;height:34px; }
+  #coach button { min-height:38px; padding-inline:6px; }
+  #coach .lesson-controls { flex-wrap:nowrap; overflow:auto; }
+  #coach .lesson-controls button { flex:none; }
+  #workshop:has(.pipeline-controls:not([hidden])) .sketchbook-tools { bottom:92px; }
+}
