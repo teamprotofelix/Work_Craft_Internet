@@ -1,13 +1,5 @@
 /* Spatial workflow workspace: DOM cards, SVG connections and a single camera transform. */
 .sketchbook{position:relative;background:#f8fafd;color:#21354a;isolation:isolate}
-.board-toolbar{display:flex;align-items:center;gap:10px;min-height:48px;padding:8px 13px;background:#fff;border-bottom:1px solid #e2e8f1;flex-wrap:wrap}
-.board-tool-group{display:flex;align-items:center;gap:3px}
-.board-tool-group+.board-tool-group{border-left:1px solid #dfe6ef;padding-left:10px}
-.board-toolbar button{display:inline-flex;align-items:center;justify-content:center;gap:5px;border:1px solid transparent;border-radius:6px;background:transparent;color:#63778d;padding:6px 8px;min-height:30px;font-size:11px;font-weight:550;line-height:1.35;white-space:nowrap}
-.board-toolbar button:hover:not(:disabled){background:#f0f5f8;color:#23465b;border-color:#d8e3ec}
-.board-toolbar button.active{background:#e6f4f1;color:#087874;border-color:#c4e4dc}
-.board-toolbar button>span{font-size:15px;line-height:1}
-.board-toolbar .board-expand{margin-left:auto;font-size:21px;min-width:32px;padding:3px 8px}
 .board-viewport{position:relative;width:100%;height:550px;overflow:hidden;outline-offset:-4px;background-color:#f7f9fc;background-image:radial-gradient(circle,#c7d3e2 1px,transparent 1.2px);background-size:20px 20px;touch-action:none;overscroll-behavior:contain;cursor:default;user-select:none;-webkit-user-select:none}
 .board-viewport:focus-visible{outline:2px solid #5aa8c2}
 .board-world{position:absolute;top:0;left:0;width:0;height:0;transform-origin:0 0;will-change:transform}
@@ -93,15 +85,6 @@
 .board-empty p{font-size:12px;line-height:1.9;color:#7a8ea2;margin:0 0 18px}
 .board-empty button{pointer-events:auto;border:1px solid #b9d7d6;border-radius:7px;background:#fff;color:#187d7b;padding:9px 15px;font-size:12px;font-weight:600;box-shadow:0 2px 6px #365d6a0a}
 .board-empty button:hover{background:#edf9f6;border-color:#6db0a9}
-.board-dock{position:absolute;bottom:14px;left:14px;display:flex;align-items:center;gap:2px;border:1px solid #d7e0eb;border-radius:9px;padding:4px;background:#fffffff5;box-shadow:0 3px 12px #243b5210;z-index:10;user-select:none}
-.board-dock button{min-width:29px;height:30px;padding:3px 7px;border:0;border-radius:5px;background:transparent;color:#657b91;font-size:11px;font-weight:600;line-height:1;white-space:nowrap}
-.board-dock button:hover{background:#eaf4f5;color:#0a7d7d}
-.board-dock #boardZoom{min-width:46px;font-size:10px;color:#3f5c74;font-variant-numeric:tabular-nums}
-.board-dock [data-board-action="zoom-in"],.board-dock [data-board-action="zoom-out"]{font-size:18px;font-weight:400;padding:3px 5px}
-.dock-divider{width:1px;height:17px;background:#dfe7ef;margin:0 4px}
-.board-minimap{position:absolute;right:14px;bottom:14px;display:block;width:174px;height:119px;padding:0;border:1px solid #d7e0eb;border-radius:9px;background:#fffffff5;box-shadow:0 3px 12px #243b520c;overflow:hidden;cursor:crosshair;z-index:9}
-.board-minimap>span{display:block;height:22px;line-height:22px;text-align:left;padding-left:10px;font-size:7px;font-weight:700;letter-spacing:1.7px;color:#8294a8;border-bottom:1px solid #e9eef4;pointer-events:none}
-.board-minimap svg{display:block;width:172px;height:96px;pointer-events:none;background:#fafcfe}
 .map-frame{fill:#e8f4f2;stroke:#b9d8d2;stroke-width:.6}
 .map-node{fill:#b3c6d9;stroke:#91acc6;stroke-width:.4}
 .map-node.selected{fill:#43a99e;stroke:#258b82}
@@ -111,7 +94,6 @@
 .board-navigation{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:42px;border-top:1px solid #dfe7ef;background:#fff;padding:7px 13px}
 .board-frames-nav{display:flex;align-items:center;gap:5px;min-width:0;overflow-x:auto;scrollbar-width:thin;scrollbar-color:#d3dfe9 transparent;white-space:nowrap}
 .frame-nav-label{font-size:10px;font-weight:650;color:#748b9f;white-space:nowrap;margin-right:3px;flex-shrink:0}
-.frame-nav-empty{font-size:10px;color:#a0aebb;white-space:nowrap}
 .board-frames-nav button{border:1px solid #dfebe9;border-radius:5px;background:#f6faf9;color:#51887e;max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:4px 7px;min-height:25px;flex-shrink:0;font-size:10px;line-height:1.4}
 .board-frames-nav button:hover{border-color:#a5cfc4;background:#edf8f4;color:#297966}
 .board-tour{display:flex;align-items:center;gap:7px;flex-shrink:0;color:#7b8fa3}
@@ -143,31 +125,12 @@
 .workshop:fullscreen .insert-hint{margin-top:6px;margin-bottom:6px}
 .workshop:fullscreen .privacy-notice{margin-bottom:8px;padding-top:6px;padding-bottom:6px}
 .workshop:fullscreen .pipeline-controls{padding-bottom:10px}
-@media(max-width:980px){.board-toolbar{padding:7px 10px;gap:6px}.board-tool-group+.board-tool-group{padding-left:6px}.board-toolbar button{font-size:10px;padding:6px}.board-navigation{padding:7px 10px;gap:8px}.frame-nav-empty{display:none}.board-dock{bottom:12px;left:12px}.board-minimap{bottom:57px;right:12px;width:139px;height:100px}.board-minimap>span{height:21px;line-height:21px}.board-minimap svg{width:137px;height:77px}.board-viewport{height:550px}.board-help{padding:7px 10px;font-size:10px}}
-@media(max-width:749px){.board-toolbar button{font-size:11px;padding:6px 7px}.board-toolbar{gap:7px;padding:8px 11px}.board-viewport{height:500px}.board-navigation{flex-wrap:wrap}.board-tour{margin-left:auto}.frame-nav-empty{display:inline}.board-dock{left:11px;bottom:11px}.board-minimap{bottom:55px;right:11px}.board-help{font-size:10px;line-height:1.7}.workshop:fullscreen .board-viewport{min-height:180px}}
-@media(max-width:479px){.board-toolbar{padding:7px 8px;gap:3px}.board-tool-group{gap:1px}.board-tool-group+.board-tool-group{padding-left:4px}.board-toolbar button{font-size:10px;padding:6px 5px;gap:3px}.board-toolbar button>span{font-size:13px}.board-toolbar .board-expand{min-width:25px;padding:3px 4px;font-size:20px}.board-viewport{height:470px}.board-dock{left:9px;bottom:10px;gap:0;padding:3px;border-radius:7px}.board-dock button{font-size:10px;padding:3px 6px;min-width:26px}.board-dock #boardZoom{min-width:40px;font-size:10px}.dock-divider{margin:0 3px}.board-minimap{right:10px;bottom:53px;width:122px;height:90px;border-radius:7px}.board-minimap>span{height:20px;line-height:20px;font-size:7px;padding-left:8px}.board-minimap svg{width:120px;height:67px}.board-navigation{padding:7px 9px;gap:7px;min-height:40px}.board-frames-nav{max-width:100%}.frame-nav-empty{display:none}.frame-nav-label{font-size:10px}.board-tour{gap:5px}#boardTourLabel{max-width:117px;font-size:10px}.board-help{font-size:10px;padding:7px 9px}.board-empty{top:46%;width:85%}.board-empty h3{font-size:16px}.board-empty p{font-size:11px}.board-empty .studio-sprite{width:90px;height:90px}.board-connection-banner{font-size:10px;padding:7px 9px;top:10px}.workshop:fullscreen .board-toolbar{padding-top:4px;padding-bottom:4px}.workshop:fullscreen .workshop-heading{padding-top:8px;padding-bottom:7px}.workshop:fullscreen .workspace-status{display:flex}.workshop:fullscreen #stepCount{display:none}.workshop:fullscreen .subline{margin-top:0}.workshop:fullscreen .privacy-notice,.workshop:fullscreen .insert-hint{display:none}.workshop:fullscreen .board-help{display:none}}
+@media(max-width:980px){.board-navigation{padding:7px 10px;gap:8px}.board-viewport{height:550px}.board-help{padding:7px 10px;font-size:10px}}
+@media(max-width:749px){.board-viewport{height:500px}.board-navigation{flex-wrap:wrap}.board-tour{margin-left:auto}.board-help{font-size:10px;line-height:1.7}.workshop:fullscreen .board-viewport{min-height:180px}}
+@media(max-width:479px){.board-viewport{height:470px}.board-navigation{padding:7px 9px;gap:7px;min-height:40px}.board-frames-nav{max-width:100%}.frame-nav-label{font-size:10px}.board-tour{gap:5px}#boardTourLabel{max-width:117px;font-size:10px}.board-help{font-size:10px;padding:7px 9px}.board-empty{top:46%;width:85%}.board-empty h3{font-size:16px}.board-empty p{font-size:11px}.board-empty .studio-sprite{width:90px;height:90px}.board-connection-banner{font-size:10px;padding:7px 9px;top:10px}.workshop:fullscreen .workshop-heading{padding-top:8px;padding-bottom:7px}.workshop:fullscreen .workspace-status{display:flex}.workshop:fullscreen #stepCount{display:none}.workshop:fullscreen .subline{margin-top:0}.workshop:fullscreen .privacy-notice,.workshop:fullscreen .insert-hint{display:none}.workshop:fullscreen .board-help{display:none}}
 @media(prefers-reduced-motion:reduce){.board-world.camera-animate{transition:none}.sketchbook *,.sketchbook *::before,.sketchbook *::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 
-/* Dedicated controls: the viewport is a real, unobstructed camera safe area.
-   Scope the overrides to the new rail so all existing responsive sizing remains. */
-.board-control-rail{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:6px 9px;background:#f9fbfd;border-bottom:1px solid #e2e8f1;min-width:0;flex-shrink:0}
-.board-control-rail .board-dock{position:static;flex:0 1 auto;flex-wrap:wrap;max-width:100%;box-shadow:none}
-.board-minimap-toggle{border:1px solid #d7e0eb;border-radius:7px;background:#fff;color:#45627b;font-size:11px;font-weight:600;line-height:1.4;min-height:34px;padding:5px 8px;white-space:nowrap}
-.board-minimap-toggle:hover,.board-minimap-toggle:focus-visible{background:#eaf4f5;color:#0a7d7d}
-.board-control-rail .board-minimap{position:static;flex:0 0 auto;max-width:100%;margin-left:auto;box-shadow:none}
-.board-control-rail .board-minimap svg{max-width:100%}
-.board-status{min-height:38px;flex-shrink:0;display:grid;place-items:center;padding:2px 7px;background:#f9fbfd;border-bottom:1px solid #e2e8f1;text-align:center}
-.board-status>*{grid-area:1/1;min-width:0}
-/* Both messages size the strip, even when only one is visible. */
-.board-status>[hidden]{display:block!important;visibility:hidden}
-.board-status-hint{font-size:10px;color:#718499;line-height:1.4}
-.board-status .board-connection-banner{position:static;transform:none;max-width:100%;padding:2px 6px;line-height:1.4;box-shadow:none}
 .workshop:fullscreen #track{overflow:auto}
-.workshop:fullscreen .board-control-rail,.workshop:fullscreen .board-status{flex-shrink:0}
-@media(max-width:479px){.board-control-rail{padding:5px 6px;gap:4px}.board-minimap-toggle{font-size:10px;padding:4px 6px;min-height:32px}.board-control-rail .board-minimap{margin-left:0}}
-
-/* Keep the camera safe area within a short browser window (landscape). */
-@media(max-height:600px){.workshop:not(:fullscreen) .board-viewport{max-height:85vh}}
 
 .sketch-node.step[data-cat="심사품질"]{--node-accent:#249b8d;border-left-width:1px}
 
@@ -202,9 +165,8 @@
 .sketch-node-actions button{width:var(--card-action-size);height:var(--card-action-size);min-height:var(--card-action-size);font-size:18px;color:#45576b}
 .is-locked .sketch-node.step[data-role],.zoom-overview .sketch-node.step[data-role]{--card-action-space:0px}
 .lane-port{font-size:14px;color:#65468e;padding:2px 5px;gap:4px}
-.board-toolbar button,.board-dock button,.board-minimap-toggle,.board-tour button,.board-frames-nav button,.board-insert{min-height:38px;font-size:14px;white-space:normal}
+.board-tour button,.board-frames-nav button,.board-insert{min-height:38px;font-size:14px;white-space:normal}
 .board-tour button{width:38px;height:38px;font-size:20px}
-.board-control-rail .board-dock #boardZoom,.board-help,.board-status-hint,.board-status .board-connection-banner,.frame-nav-label,#boardTourLabel,.board-empty p{font-size:14px;color:#53647A}
 .board-navigation,.board-tour{flex-wrap:wrap}
 #boardTourLabel{max-width:180px;overflow-wrap:anywhere}
 .zoom-overview .sketch-node .node-select{justify-content:flex-start;padding:8px 9px}
@@ -220,16 +182,10 @@
  .sketch-node.step[data-role]{--card-action-size:var(--wc-touch-control)}
  /* The taller touch controls reach the description row on every card role. */
  .sketch-node .node-description{width:calc(100% - var(--card-action-space))}
- .board-toolbar button,.board-dock button,.board-minimap-toggle,.board-tour button,.board-frames-nav button,.board-insert{min-height:44px;min-width:44px}
+ .board-tour button,.board-frames-nav button,.board-insert{min-height:44px;min-width:44px}
  .board-tour button{width:44px;height:44px}
  /* World-space ports retain their original hit regions; use list/settings for full-size touch editing. */
 }
 
-/* Stage 05: body only; card roots, ports and wire coordinates never scale. */
-.sketch-node.step.active-execution{outline:3px solid #0f766e;outline-offset:3px;z-index:4}
-.sketch-node.step.active-execution.waiting{outline-color:#a66b18}
-.sketch-node.step.active-execution.execution-expand .node-select{transform:scale(1.05);background:#fff;box-shadow:0 0 0 2px #0f766e;position:relative;transition:transform .12s ease}
-.sketch-node.step.active-execution .node-description{color:#075d59;font-weight:700}
 .sketch-node.step.stopped .state,.sketch-node.step.skipped .state{background:#e7edf3;color:#384b61}
 .sketch-node.step.stopped{border-top-color:#52667c}
-@media(prefers-reduced-motion:reduce){.sketch-node.step.active-execution.execution-expand .node-select{transform:none;box-shadow:none;transition:none}}

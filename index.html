@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
-  <meta name="theme-color" content="#101c2d">
+  <meta name="theme-color" content="#f6f9fc">
   <meta name="description" content="자유롭게 펼치고 연결하는 업무 스케치북. 문서와 AI, 분기와 반복을 하나의 WorkCraft 캔버스에서 설계하세요.">
   <title>WorkCraft · 스마트 워크 스케치북</title>
   <link rel="icon" href="assets/icons/favicon.ico">
@@ -17,22 +17,18 @@
 <a class="skip-link" href="#workshop">스케치북으로 건너뛰기</a>
 <header class="topbar studio-header">
   <a class="brand" href="#workshop" aria-label="WorkCraft 스케치북"><img src="assets/icons/icon-48.png" width="40" height="40" alt=""><strong>WorkCraft</strong></a>
-  <div class="studio-work"><h1 id="pipelineTitle">새 작업</h1><span id="saveState" class="small" role="status"></span></div>
+  <div class="studio-work"><h1 id="pipelineTitle">새 작업</h1><div class="studio-meta"><span id="saveState" role="status"></span><span id="connectionBadge" class="mode"></span><span id="offlineStatus" role="status" hidden>오프라인 · 로컬 작업</span></div></div>
   <div class="studio-commands">
     <button id="newBtn" class="quiet command-extra">＋ 새 작업</button>
     <button id="saveBtn" class="quiet command-extra">설계도 저장</button>
+    <button id="toolsBtn" class="quiet" aria-controls="toolDrawer" aria-expanded="false">＋ 카드</button>
+    <button id="workspaceBtn" class="quiet" aria-label="작업 정보" aria-controls="workspaceDrawer" aria-expanded="false"><span aria-hidden="true">☷</span><span class="command-label"> 작업 정보</span></button>
     <button id="runBtn" class="primary">▶ 실행</button>
     <button id="stopBtn" class="secondary" disabled hidden>■ 중단</button>
     <button id="menuBtn" class="quiet" aria-controls="toolDrawer" aria-expanded="false">메뉴</button>
   </div>
 </header>
 <main class="shell">
-  <div class="studio-band">
-    <button id="toolsBtn" class="quiet" aria-controls="toolDrawer" aria-expanded="false">＋ 카드</button>
-    <span id="connectionBadge" class="mode"></span>
-    <span id="offlineStatus" class="offline-status" role="status" hidden>오프라인 · 로컬 작업</span>
-    <button id="workspaceBtn" class="quiet" aria-controls="workspaceDrawer" aria-expanded="false">작업 정보</button>
-  </div>
   <section class="panel workshop" id="workshop" tabindex="-1" aria-label="스케치북">
 <div id="track" class="track" aria-label="파이프라인 스케치북"></div><div class="pipeline-controls"><div class="progress-wrap"><div class="progress-info"><span id="runLabel" aria-live="polite">실행 대기</span><span id="progressText"></span></div><div class="progress" role="progressbar" aria-label="실행 진행률" aria-valuemin="0" aria-valuemax="100"><div id="progressBar"></div></div></div></div>
   </section>
@@ -40,7 +36,7 @@
     <header class="drawer-head"><div class="tabs" aria-label="도구 보기">
       <button data-tool-tab="cards" class="quiet">카드</button><button data-tool-tab="designs" class="quiet">설계도</button><button data-tool-tab="menu" class="quiet">메뉴</button>
     </div><button data-close-drawer="toolDrawer" class="quiet" aria-label="도구 닫기">×</button></header>
-    <div data-tool-pane="cards">    <section class="library panel" aria-labelledby="libraryTitle"><div class="sectionline"><div><span class="eyebrow">YOUR BUILDING BLOCKS</span><h2 id="libraryTitle">카드 보관함</h2></div><span id="libCount" class="counter"></span></div><label class="sr-only" for="cardSearch">카드 검색</label><input id="cardSearch" type="search" placeholder="번역, PDF, 분기…" autocomplete="off"><div id="filters" class="filters" aria-label="카드 분류"></div><p class="muted small" id="libraryHint">카드를 누르거나 스케치북으로 끌어 놓으세요.</p><div id="cardList" class="card-list"></div><div class="library-foot"><span class="studio-sprite sprite-library" aria-hidden="true"></span><span>아이디어에 필요한 카드를<br>하나씩 연결해 보세요.</span></div></section></div>
+    <div data-tool-pane="cards">    <section class="library panel" aria-labelledby="libraryTitle"><div class="sectionline"><h2 id="libraryTitle">카드 보관함</h2><span id="libCount" class="counter"></span></div><label class="sr-only" for="cardSearch">카드 검색</label><input id="cardSearch" type="search" placeholder="번역, PDF, 분기…" autocomplete="off"><div id="filters" class="filters" aria-label="카드 분류"></div><p class="muted small" id="libraryHint">카드를 누르거나 스케치북으로 끌어 놓으세요.</p><div id="cardList" class="card-list"></div></section></div>
     <div data-tool-pane="designs" hidden>  <section class="recipes" aria-label="추천 설계도"><div class="recipe-heading"><span class="eyebrow">QUICK START</span><h2>설계도에서 시작</h2><button id="savedBtn" class="text-button">나의 설계도 ↗</button></div><div id="recipes" class="recipe-grid"></div></section><button id="importDesignBtn" class="quiet">JSON 가져오기</button><button id="exportDesignsBtn" class="quiet">JSON 내보내기</button></div>
     <div data-tool-pane="menu" class="studio-menu" hidden>
       <button id="newMenuBtn" class="quiet">새 작업</button>
@@ -49,7 +45,7 @@
       <button id="helpBtn" class="quiet">사용 안내</button>
       <button id="checkUpdateBtn" class="quiet">업데이트 확인</button>
       <button id="installBtn" class="quiet" hidden>앱 설치</button>
-      <label for="themeChoice">화면 테마</label><select id="themeChoice"><option value="system">시스템</option><option value="light">라이트</option><option value="dark">다크</option></select>
+      <label for="themeChoice">화면 테마</label><select id="themeChoice"><option value="light">라이트</option><option value="system">시스템</option><option value="dark">다크</option></select>
       <label class="check-label"><input id="autoCloseDrawer" type="checkbox" checked> 카드 추가 후 도구 닫기</label>
       <p id="studioVersion" class="muted small"></p>
   <details class="intro-collapsible"><summary>WorkCraft 소개</summary><section class="hero" aria-labelledby="welcomeTitle">

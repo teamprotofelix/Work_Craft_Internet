@@ -7,29 +7,71 @@
   const statusNames = {idle:'대기',running:'실행 중',done:'완료',waiting:'검토 대기',skipped:'건너뜀',error:'실패',partial:'부분 결과',stopped:'중단'};
   class Board {
     constructor(options) {
-      this.el=options.container;this.callbacks=options;this.mode='select';this.selectedIds=new Set();this.pending=null;this.gesture=null;this.space=false;this.touches=new Map();this.tourIndex=-1;this.listeners=[];this.cameraTarget=null;this.minimapPreference=null;this.lastSize=null;this.resizePending=false;this.cancelledClicks=new Map();this.lastPointerUp=null;this.cameraFrame=0;
+      this.el=options.container;this.callbacks=options;this.mode='select';this.selectedIds=new Set();this.pending=null;this.gesture=null;this.space=false;this.touches=new Map();this.tourIndex=-1;this.listeners=[];this.cameraTarget=null;this.lastSize=null;this.resizePending=false;this.cancelledClicks=new Map();this.lastPointerUp=null;this.cameraFrame=0;
       this.mount();
     }
     listen(el,type,handler,options) {el.addEventListener(type,handler,options);this.listeners.push(()=>el.removeEventListener(type,handler,options));}
     mount() {
-      this.el.innerHTML='<div class="sketchbook"><div class="board-toolbar" role="toolbar" aria-label="스케치북 도구">'+
-        '<div class="board-tool-group"><button data-board-action="select" class="active" aria-pressed="true" title="선택 · V"><span aria-hidden="true">↖</span> 선택</button><button data-board-action="pan" aria-pressed="false" title="화면 이동 · H 또는 Space + 드래그"><span aria-hidden="true">✥</span> 이동</button></div>'+
-        '<div class="board-tool-group"><button data-board-action="add-frame" title="선택한 카드를 둘러싼 작업 영역 만들기">▣ 영역</button><button data-board-action="arrange" title="실행 순서에 따라 카드를 다시 정렬">☷ 자동 배치</button><button data-board-action="snap" aria-pressed="true" title="20 단위 격자에 맞추기">⌗ 격자</button></div>'+
-        '<button data-board-action="fullscreen" class="board-expand" title="스케치북을 화면 전체로 보기" aria-label="스케치북 전체 화면">⤢</button></div>'+
-        '<div class="board-control-rail" role="group" aria-label="화면 보기 도구">'+
-        '<button data-board-action="toggle-dock" class="board-minimap-toggle" aria-controls="boardDock" aria-expanded="true">도크</button><div class="board-dock" id="boardDock"><button data-board-action="zoom-out" aria-label="축소">−</button><button data-board-action="reset-zoom" id="boardZoom" title="100% 배율로 보기">100%</button><button data-board-action="zoom-in" aria-label="확대">＋</button><span class="dock-divider"></span><button data-board-action="fit" title="전체 흐름 맞춤 · 0">전체 보기</button><button data-board-action="focus" title="선택 카드로 이동 · F">선택 보기</button><button id="undoBtn" data-board-action="undo" aria-label="되돌리기">↶</button><button id="redoBtn" data-board-action="redo" aria-label="다시 실행">↷</button></div>'+
-        '<button data-board-action="toggle-minimap" class="board-minimap-toggle" aria-controls="boardMinimap" aria-expanded="false">미니맵 펼치기</button>'+
-        '<button class="board-minimap" id="boardMinimap" hidden title="미니맵에서 이동할 위치를 누르세요" aria-label="미니맵 · 전체 흐름 중앙으로 이동"><span>OVERVIEW</span><svg viewBox="0 0 172 96" aria-hidden="true"></svg></button>'+
-        '</div><div class="board-status"><span class="board-status-hint">연결점을 눌러 카드의 흐름을 연결하세요.</span><div class="board-connection-banner" hidden>연결할 카드의 왼쪽 점을 누르세요 · Esc 취소</div></div>'+
-        '<div id="boardViewport" class="board-viewport" tabindex="0" role="region" aria-label="자유 배치 스케치북" aria-describedby="boardHelp">'+
-        '<div id="boardWorld" class="board-world"><div class="board-frames"></div><svg class="board-wires" aria-hidden="true"><defs><marker id="boardArrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path d="M1 1 L7 4 L1 7" fill="none" stroke="context-stroke" stroke-width="1.8"/></marker></defs><g class="wire-paths"></g><path class="wire-preview"/></svg><div class="board-insertions"></div><div class="board-nodes"></div></div>'+
+      this.el.innerHTML=`<div class="sketchbook">
+        <div class="board-toolbar" role="group" aria-label="스케치북 도구">
+          <div class="board-tool-group" role="group" aria-label="조작 모드">
+            <button data-board-action="select" class="active" aria-pressed="true" aria-label="선택" title="선택 · V"><span aria-hidden="true">↖</span><span class="board-label">선택</span></button>
+            <button data-board-action="pan" aria-pressed="false" aria-label="이동" title="화면 이동 · H 또는 Space + 드래그"><span aria-hidden="true">✥</span><span class="board-label">이동</span></button>
+          </div>
+          <div class="board-tool-group board-view-tools" role="group" aria-label="배율과 보기">
+            <button data-board-action="zoom-out" aria-label="축소" title="축소">−</button>
+            <button data-board-action="reset-zoom" id="boardZoom" title="100% 배율로 보기">100%</button>
+            <button data-board-action="zoom-in" aria-label="확대" title="확대">＋</button>
+            <button data-board-action="fit" aria-label="전체 보기" title="전체 흐름 맞춤 · 0"><span aria-hidden="true">⛶</span><span class="board-label">전체 보기</span></button>
+          </div>
+          <details class="board-more">
+            <summary aria-label="스케치북 도구 더보기" title="스케치북 도구 더보기">⋯</summary>
+            <div class="board-more-tools">
+              <div class="board-tool-group" role="group" aria-label="배치">
+                <button data-board-action="add-frame" title="선택한 카드를 둘러싼 작업 영역 만들기">▣ 영역</button>
+                <button data-board-action="arrange" title="실행 순서에 따라 카드를 다시 정렬">자동 배치</button>
+                <button data-board-action="snap" aria-pressed="true" title="20 단위 격자에 맞추기">⌗ 격자</button>
+              </div>
+              <div class="board-tool-group" role="group" aria-label="보기와 편집 이력">
+                <button data-board-action="focus" title="선택 카드로 이동 · F">선택 보기</button>
+                <button data-board-action="toggle-minimap" aria-controls="boardMinimap" aria-expanded="false">미니맵</button>
+                <button id="undoBtn" data-board-action="undo" aria-label="되돌리기" title="되돌리기">↶</button>
+                <button id="redoBtn" data-board-action="redo" aria-label="다시 실행" title="다시 실행">↷</button>
+                <button data-board-action="fullscreen" class="board-expand" title="스케치북을 화면 전체로 보기" aria-label="스케치북 전체 화면">⤢</button>
+              </div>
+            </div>
+          </details>
+        </div>
+        <div class="board-stage">
+        <div class="board-status" hidden><div class="board-connection-banner" role="status">연결할 카드의 왼쪽 점을 누르세요 · Esc 취소</div></div>
+          <div id="boardViewport" class="board-viewport" tabindex="0" role="region" aria-label="자유 배치 스케치북" aria-describedby="boardHelp">
+            <div id="boardWorld" class="board-world"><div class="board-frames"></div><svg class="board-wires" aria-hidden="true"><defs><marker id="boardArrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path d="M1 1 L7 4 L1 7" fill="none" stroke="context-stroke" stroke-width="1.8"/></marker></defs><g class="wire-paths"></g><path class="wire-preview"/></svg><div class="board-insertions"></div><div class="board-nodes"></div></div>`+
         '<div class="board-empty" hidden><span class="studio-sprite sprite-canvas" aria-hidden="true"></span><h3>아이디어를 펼칠 준비가 됐어요.</h3><p>카드를 원하는 곳에 놓고, 연결점을 이어<br>나만의 업무 흐름을 만들어 보세요.</p><button data-board-action="add-input">＋ 입력 카드로 시작</button></div>'+
         '<div class="board-marquee" hidden></div></div>'+
+        '<button class="board-minimap" id="boardMinimap" hidden title="미니맵에서 이동할 위치를 누르세요" aria-label="미니맵 · 전체 흐름 중앙으로 이동"><span>미니맵</span><svg viewBox="0 0 172 96" aria-hidden="true"></svg></button></div>'+
 
         '<div class="board-navigation"><div class="board-frames-nav" aria-label="작업 영역 바로가기"></div><div class="board-tour"><button data-board-action="tour-prev" aria-label="이전 카드로 이동">‹</button><span id="boardTourLabel">단계 둘러보기</span><button data-board-action="tour-next" aria-label="다음 카드로 이동">›</button></div></div>'+
         '<div id="boardHelp" class="board-help">드래그로 배치 · 휠로 확대 · Space + 드래그로 이동 · 연결점 클릭으로 순서 변경</div><div class="sr-only board-announcement" aria-live="polite"></div></div>';
-      this.viewport=this.el.querySelector('#boardViewport');this.world=this.el.querySelector('#boardWorld');this.syncMinimap();
-      this.listen(this.el,'click',e=>this.click(e));
+      this.viewport=this.el.querySelector('#boardViewport');this.world=this.el.querySelector('#boardWorld');
+      const more=this.el.querySelector('.board-more'),compact=root.matchMedia('(width < 880px)');
+      const syncTools=()=>{more.open=!compact.matches;};
+      const dismissTools=restoreFocus=>{
+        if(!compact.matches||!more.open)return;
+        more.open=false;
+        if(restoreFocus)more.querySelector('summary').focus();
+      };
+      syncTools();
+      this.listen(compact,'change',syncTools);
+      this.listen(root,'pointerdown',event=>{if(!more.contains(event.target))dismissTools(false);});
+      this.listen(this.el,'focusout',event=>{if(event.relatedTarget&&!more.contains(event.relatedTarget))dismissTools(false);});
+      this.listen(this.el,'click',event=>{
+        const action=event.target.closest('.board-more button:not(:disabled)');
+        if(action)dismissTools(true);
+        this.click(event);
+      });
+      this.listen(more,'keydown',event=>{
+        if(event.key==='Escape'&&compact.matches&&more.open){event.stopPropagation();dismissTools(true);}
+      });
       // A fresh press may start on a toolbar, minimap or frame navigation button,
       // or outside the board. Observe it before viewport-specific early returns.
       this.listen(root,'pointerdown',e=>this.startPointer(e),true);
@@ -82,14 +124,15 @@
       const {nodes}=this.description,disabled=this.model.running?'disabled':'';
       this.el.querySelector('.board-empty').hidden=!!nodes.length;
       this.el.querySelector('.board-nodes').innerHTML=nodes.map(({node:n,lane,index},i)=>{
-        const c=root.WC.byId[n.card],invalid=this.model.bad?.has(n.id),state=invalid?'확인 필요':statusNames[n.status||'idle'];
+        const c=root.WC.byId[n.card],needsInput=this.model.needsInput?.has(n.id),invalid=this.model.bad?.has(n.id);
+        const state=needsInput?'입력 필요':invalid?'확인 필요':statusNames[n.status||'idle'];
         const summary=esc(this.callbacks.summary(n));
         const primaryAction=this.callbacks.primaryAction?.(n);
         const openLabel=c.cat==='입력'?'자료 입력':c.cat==='출력'?'결과 보기':'카드 설정';
         const mode=esc(c.domain==='quality'?'심사품질 · '+c.processing:c.processing);
         const type=esc(root.WC.format[c.input])+' → '+esc(root.WC.format[c.output]);
         const ports=n.branches?n.branches.map((b,j)=>'<button class="lane-port" data-lane-connect="'+esc('branch:'+n.id+':'+b.id)+'" data-index="0" '+disabled+' title="'+esc(b.name)+' 첫 카드 연결"><span class="lane-port-label">'+esc(n.config.mode==='condition'?(j===0?'참':'거짓'):b.name)+'</span> <span class="lane-port-arrow" aria-hidden="true">↗</span></button>').join(''):n.children?'<button class="lane-port" data-lane-connect="'+esc('loop:'+n.id)+'" data-index="0" '+disabled+' title="반복 내부 첫 카드 연결"><span class="lane-port-label">반복 내부</span> <span class="lane-port-arrow" aria-hidden="true">↗</span></button>':'';
-        return '<article class="sketch-node step '+esc(n.status||'idle')+(this.selectedIds.has(n.id)?' selected':'')+(invalid?' invalid':'')+'" data-step="'+esc(n.id)+'" data-cat="'+esc(c.cat)+'" data-role="'+esc(c.role)+'" style="left:'+n.position.x+'px;top:'+n.position.y+'px" aria-label="'+esc(c.name)+' 카드">'+
+        return '<article class="sketch-node step '+esc(n.status||'idle')+(this.selectedIds.has(n.id)?' selected':'')+(needsInput?' needs-input':invalid?' invalid':'')+'" data-step="'+esc(n.id)+'" data-cat="'+esc(c.cat)+'" data-role="'+esc(c.role)+'" style="left:'+n.position.x+'px;top:'+n.position.y+'px" aria-label="'+esc(c.name)+' 카드">'+
           (c.cat!=='입력'?'<button class="node-port port-in" data-port-in="'+esc(n.id)+'" aria-label="'+esc(c.name)+' 입력 연결점" title="출력 연결점을 누른 뒤 여기를 눌러 연결" '+disabled+'></button>':'')+
           '<button class="node-select" data-select="'+esc(n.id)+'" aria-pressed="'+this.selectedIds.has(n.id)+'">'+
           '<span class="sketch-card-top"><span class="card-stage"><span class="wc-stage-number">'+String(i+1).padStart(2,'0')+'</span><span class="wc-role-label">'+esc(root.WC.roleLabels[c.role])+'</span></span><span class="state">'+esc(state)+'</span></span>'+
@@ -116,7 +159,9 @@
     renderFrames() {
       const disabled=this.model.running?'disabled':'';
       this.el.querySelector('.board-frames').innerHTML=this.state.frames.map((f,i)=>'<section class="board-frame frame-'+f.color+'" data-frame-id="'+esc(f.id)+'" style="left:'+f.x+'px;top:'+f.y+'px;width:'+f.width+'px;height:'+f.height+'px"><div class="board-frame-header"><button data-frame-focus="'+esc(f.id)+'" title="이 영역으로 이동">'+String(i+1).padStart(2,'0')+' <b>'+esc(f.title)+'</b></button><button data-frame-edit="'+esc(f.id)+'" aria-label="'+esc(f.title)+' 영역 이름과 색상 편집" '+disabled+'>···</button></div><button class="frame-resize" data-frame-resize="'+esc(f.id)+'" aria-label="'+esc(f.title)+' 영역 크기 조절" '+disabled+'></button></section>').join('');
-      this.el.querySelector('.board-frames-nav').innerHTML='<span class="frame-nav-label">작업 영역</span>'+this.state.frames.map((f,i)=>'<button data-frame-focus="'+esc(f.id)+'" title="'+esc(f.title)+'">'+(i+1)+' '+esc(f.title)+'</button>').join('')+(!this.state.frames.length?'<span class="frame-nav-empty">카드를 묶고 영역별로 둘러보세요</span>':'');
+      this.el.querySelector('.board-frames-nav').hidden=!this.state.frames.length;
+      this.el.querySelector('.board-navigation').hidden=!this.description.nodes.length&&!this.state.frames.length;
+      this.el.querySelector('.board-frames-nav').innerHTML='<span class="frame-nav-label">작업 영역</span>'+this.state.frames.map((f,i)=>'<button data-frame-focus="'+esc(f.id)+'" title="'+esc(f.title)+'">'+(i+1)+' '+esc(f.title)+'</button>').join('');
     }
     wirePath(from,to) {
       const dx=to.x-from.x,curve=Math.max(55,Math.abs(dx)*.45);
@@ -131,17 +176,13 @@
         return '<g class="wire '+color+(a.status==='done'?' done':'')+'"><path d="'+this.wirePath(from,to)+'" marker-end="url(#boardArrow)"/>'+(edge.label?'<text x="'+mid.x+'" y="'+mid.y+'" text-anchor="middle">'+esc(edge.label)+'</text>':'')+'</g>';
       }).join('');
     }
-    // Fixed controls are siblings of the clipped viewport, not overlays.
-    // Its measured content rectangle is the common safe area for every camera mode.
+    // Fit and gesture math use the same viewport rectangle.
     size(){return {width:this.viewport.clientWidth||800,height:this.viewport.clientHeight||560};}
     syncMinimap(){
-      const expanded=this.minimapPreference??(this.size().width>=600);
       const button=this.el.querySelector('[data-board-action="toggle-minimap"]'),map=this.el.querySelector('#boardMinimap');
-      button.setAttribute('aria-expanded',String(expanded));button.textContent=expanded?'미니맵 접기':'미니맵 펼치기';
-      map.hidden=!expanded;
+      button.setAttribute('aria-expanded',String(!map.hidden));
     }
     resizeCamera(){
-      this.syncMinimap();
       const size=this.size(),last=this.lastSize;this.lastSize=size;
       const changed=!last||size.width!==last.width||size.height!==last.height;
       if(!changed&&!this.resizePending){this.renderMap();return;}
@@ -187,7 +228,9 @@
     focus(ids,animate=true){const nodes=this.description.nodes.filter(n=>ids.includes(n.id));if(!nodes.length)return;const z=this.size();this.fitBox(S.bounds(nodes,[],24),Math.min(65,Math.max(24,(z.width-S.NODE_WIDTH)/4)),animate,{type:'nodes',ids:nodes.map(n=>n.id)});}
     focusFrame(id,animate=true){const f=this.state.frames.find(f=>f.id===id);if(!f)return;this.fitBox({x:f.x-12,y:f.y-12,width:f.width+24,height:f.height+24},55,animate,{type:'frame',id});if(animate)this.announce(f.title+' 영역');}
     renderMap() {
-      if(!this.model)return;const svg=this.el.querySelector('.board-minimap svg'),size=this.size(),cam=this.state.camera;
+      const minimap=this.el.querySelector('#boardMinimap');
+      if(!this.model||minimap.hidden)return;
+      const svg=minimap.querySelector('svg'),size=this.size(),cam=this.state.camera;
       const box=S.bounds(this.description.nodes,this.state.frames,80),v={x:-cam.x/cam.zoom,y:-cam.y/cam.zoom,width:size.width/cam.zoom,height:size.height/cam.zoom};
       const left=Math.min(box.x,v.x),top=Math.min(box.y,v.y),right=Math.max(box.x+box.width,v.x+v.width),bottom=Math.max(box.y+box.height,v.y+v.height),scale=Math.min(160/(right-left),84/(bottom-top));
       const ox=(172-(right-left)*scale)/2-left*scale,oy=(96-(bottom-top)*scale)/2-top*scale;this.map={scale,ox,oy};
@@ -195,7 +238,7 @@
     }
     announce(text){this.el.querySelector('.board-announcement').textContent=text;}
     renderPending() {
-      const banner=this.el.querySelector('.board-connection-banner');banner.hidden=!this.pending;this.el.querySelector('.board-status-hint').hidden=!!this.pending;
+      this.el.querySelector('.board-status').hidden=!this.pending;
       this.viewport.classList.toggle('is-connecting',!!this.pending);
       this.el.querySelectorAll('[data-port-out],[data-lane-connect]').forEach(el=>el.classList.toggle('connecting',!!this.pending&&(el.dataset.portOut===this.pending.id||el.dataset.laneConnect===this.pending.key)));
       if(!this.pending)this.el.querySelector('.wire-preview').setAttribute('d','');
@@ -282,13 +325,12 @@
     action(action) {
       if(['select','pan'].includes(action)){this.mode=action;for(const a of ['select','pan']){const el=this.el.querySelector('[data-board-action="'+a+'"]');el.classList.toggle('active',a===action);el.setAttribute('aria-pressed',String(a===action));}this.viewport.classList.toggle('is-pan-mode',action==='pan');return;}
       if(action==='undo'||action==='redo')return (action==='undo'?this.callbacks.onUndo:this.callbacks.onRedo)?.();
-      if(action==='toggle-dock'){
-        const dock=this.el.querySelector('#boardDock');dock.hidden=!dock.hidden;
-        this.el.querySelector('[data-board-action="toggle-dock"]').setAttribute('aria-expanded',String(!dock.hidden));
-        return;
-      }
       if(action==='toggle-minimap'){
-        this.minimapPreference=this.el.querySelector('#boardMinimap').hidden;this.resizeCamera();return;
+        const map=this.el.querySelector('#boardMinimap');
+        map.hidden=!map.hidden;
+        this.syncMinimap();
+        if(!map.hidden)this.renderMap();
+        return;
       }
       if(action==='fit'){
         this.fit();
@@ -494,7 +536,7 @@
     }
     cancelGesture(refit=true){this.finishGesture({cancel:true,refit,replacingModel:!refit});}
     wheel(e){
-      if(e.target.closest('.board-dock,.board-minimap'))return;e.preventDefault();
+      e.preventDefault();
       if(e.shiftKey&&!e.ctrlKey&&!e.metaKey){this.setCamera({...this.state.camera,x:this.state.camera.x-(e.deltaX||e.deltaY),y:this.state.camera.y-(e.deltaX?e.deltaY:0)});return;}
       const delta=e.deltaMode===1?e.deltaY*16:e.deltaMode===2?e.deltaY*this.size().height:e.deltaY;
       this.zoom(Math.exp(-clamp(delta,-200,200)*.0025),this.point(e));
