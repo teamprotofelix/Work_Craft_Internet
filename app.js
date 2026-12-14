@@ -933,16 +933,22 @@
       const payload=exportPayload(r),state=resultState(payload),retained=vault.find(v=>v.r===r);
       const resultTitle=r.diagnosticOnly?'미완료 LLM 응답 진단':
         (retained?.title||(!outputFlow&&(approval||n?.result)?byId[n.card].name:'선택한 산출물'))+(state==='partial'?' · 미완료 결과':'')+' · '+(format[r.type]||r.type);
-      html='<div class="output-head"><div><strong>'+esc(resultTitle)+'</strong><small>'+esc(r.engine||'문서 입력')+'</small></div><div class="actions"><button class="quiet" id="copyOutput">복사</button><button class="quiet" id="downloadStep">'+(r.diagnosticOnly?'↓ 응답 진단 받기':needsSourcePackage(payload)?'↓ 원본과 추출 안내 ZIP':state!=='completed'?'↓ 미완료 결과 받기':'↓ 파일 받기')+'</button></div></div>'+
-        (retained?'<p class="result-filename">받을 파일: '+esc(downloadName(payload,retained.name))+' · '+blobFor(payload).size.toLocaleString()+' bytes</p>':'')+
+      const metadata=(retained?'<p class="result-filename">받을 파일: '+esc(downloadName(payload,retained.name))+' · '+blobFor(payload).size.toLocaleString()+' bytes</p>':'')+
         (record?'<div class="run-origin">'+esc(record===currentRun?'현재 실행':'이전 실행')+' · '+esc(record.title)+' · '+esc(record.runId)+' · '+esc(runNames[record.status])+(record.model?' · '+esc(record.model):'')+(r.diagnosticOnly&&r.executionId?' · 카드 실행 ID '+esc(r.executionId):'')+'</div>':'')+
-        (r.sourceDocuments?.length?'<details class="run-sources" open><summary>자료 출처 '+r.sourceDocuments.length+'건</summary>'+r.sourceDocuments.map(d=>'<p>'+esc(d.displayName||'자료')+' · '+esc(d.sourceKind==='demo'?'가상 연습':d.sourceKind==='user-text'?'실제 직접 입력':'실제 첨부')+' · '+esc(d.engine||'')+'<br>'+esc(d.contentDigest||d.sourceId||'')+'</p>').join('')+'</details>':'')+
-        (r.citations?'<details open class="run-sources"><summary>모델 초안 · 인용 검사</summary>'+WCEngine.citationLines(r.citations).map(line=>'<p>'+esc(line)+'</p>').join('')+
+        (r.sourceDocuments?.length?'<details class="run-sources" open><summary>자료 출처 '+r.sourceDocuments.length+'건</summary>'+r.sourceDocuments.map(d=>'<p>'+esc(d.displayName||'자료')+' · '+esc(d.sourceKind==='demo'?'가상 연습':d.sourceKind==='user-text'?'실제 직접 입력':'실제 첨부')+' · '+esc(d.engine||'')+'<br>'+esc(d.contentDigest||d.sourceId||'')+'</p>').join('')+'</details>':'');
+      const review=(r.citations?'<details '+(studioItem?'':'open')+' class="run-sources"><summary>모델 초안 · 인용 검사</summary>'+WCEngine.citationLines(r.citations).map(line=>'<p>'+esc(line)+'</p>').join('')+
           WCEngine.visibleCitations(r.citations).map((entry,index)=>entry.status==='text-match'&&sourceRecordById(entry.sourceId)?'<button type="button" class="quiet" data-citation-index="'+index+'">인용 '+(index+1)+'의 원문·추출문 보기</button>':'').join('')+'</details>':'')+
-        (r.warnings?.length?'<div class="warning">'+r.warnings.map(esc).join('<br>')+'</div>':'')+
-        (r.type==='pdf'&&r.blob?'<button id="previewPDF" class="text-button">PDF 페이지 미리보기 열기</button><div id="pdfFrame"></div>':'')+
-        '<pre class="preview-text">'+esc(text.slice(0,40000))+(text.length>40000?'\n\n… 전체 내용은 파일 다운로드로 확인하세요.':'')+'</pre>'+
-        (r.usage?'<div class="usage">토큰 사용량: '+esc(Object.entries(r.usage).map(([k,v])=>k+' '+v).join(' · '))+'</div>':'');
+        (r.warnings?.length?'<div class="warning">'+r.warnings.map(esc).join('<br>')+'</div>':'');
+      const body=(r.type==='pdf'&&r.blob?'<button id="previewPDF" class="text-button">PDF 페이지 미리보기 열기</button><div id="pdfFrame"></div>':'')+
+        '<pre class="preview-text">'+esc(text.slice(0,40000))+(text.length>40000?'\n\n… 전체 내용은 파일 다운로드로 확인하세요.':'')+'</pre>';
+      const usage=(r.usage?'<div class="usage">토큰 사용량: '+esc(Object.entries(r.usage).map(([k,v])=>k+' '+v).join(' · '))+'</div>':'');
+
+      if(studioItem){
+        html=studioDelivery(studioItem,payload,state,metadata+usage,review,body);
+      }else{
+        html='<div class="output-head"><div><strong>'+esc(resultTitle)+'</strong><small>'+esc(r.engine||'문서 입력')+'</small></div><div class="actions"><button class="quiet" id="copyOutput">복사</button><button class="quiet" id="downloadStep">'+(r.diagnosticOnly?'↓ 응답 진단 받기':needsSourcePackage(payload)?'↓ 원본과 추출 안내 ZIP':state!=='completed'?'↓ 미완료 결과 받기':'↓ 파일 받기')+'</button></div></div>'+
+          metadata+review+body+usage;
+      }
     }else html='<div class="empty"><b>'+(outputFlow?'이 실행에서 확인할 결과가 없습니다.':n?esc(byId[n.card].name)+' · 현재 카드의 결과 없음':'아직 선택한 결과가 없습니다.')+'</b>'+
       (n?.error?'<p class="warning">'+esc(n.error)+'</p>':'<p>파이프라인 실행 후 카드를 선택하면 각 단계의 결과를 확인할 수 있습니다. 이전 실행은 결과함에서 선택하세요.</p>')+'</div>';
     if(approval)html='<div class="gatebox"><b>결과를 검토하고 계속할까요?</b><p>이 실행에서 승인할 자료가 아래에 표시됩니다.</p><button class="primary" id="approveGate">✓ 승인하고 계속</button><button class="quiet danger" id="rejectGate">중단</button></div>'+html;
@@ -962,12 +968,21 @@
         if(navigator.canShare({files:[file]})){
           const share=document.createElement('button');share.type='button';share.className='quiet';share.textContent='공유';
           share.onclick=()=>navigator.share({files:[file]}).catch(error=>{if(error.name!=='AbortError')toast('파일을 공유하지 못했습니다.');});
-          $('monitorContent').querySelector('.output-head .actions').append(share);
+          $('monitorContent').querySelector('.delivery-tools').append(share);
         }
       }
     }
     if($('downloadStep'))$('downloadStep').onclick=()=>studioItem?downloadResult(r,studioItem.name):saveResult(r,r.diagnosticOnly?'응답진단':r.complete===false?'미완료_검토결과':'산출물');
-    if($('copyOutput'))$('copyOutput').onclick=async()=>{try{await navigator.clipboard.writeText(WCEngine.downloadText({...exportPayload(r),type:'text'}));toast('텍스트를 복사했습니다.');}catch{toast('복사 권한이 없습니다. 텍스트를 선택하거나 파일로 내려받으세요.');}};
+    if($('copyOutput'))$('copyOutput').onclick=async()=>{
+      const feedback=message=>{
+        if(!studioItem)toast(message);
+        else if(outputFlow?.item===studioItem)$('outputFeedback').textContent=message;
+      };
+      try{
+        await navigator.clipboard.writeText(WCEngine.downloadText({...exportPayload(r),type:'text'}));
+        feedback('결과를 복사했어요.');
+      }catch{feedback('복사 권한이 없습니다. 본문을 직접 선택해 주세요.');}
+    };
     if($('previewPDF'))$('previewPDF').onclick=()=>{if(outputFlow)return previewOutputPDF(r.blob);previewURL=URL.createObjectURL(new Blob([r.blob],{type:'application/pdf'}));const frame=document.createElement('iframe');frame.title='생성된 PDF 미리보기';frame.src=previewURL;frame.className='pdf-preview';$('pdfFrame').replaceChildren(frame);$('previewPDF').disabled=true;};
     if(approval){
       $('approveGate').onclick=()=>{
@@ -998,7 +1013,7 @@
   }
   function retainResult(record,r,path,node=null){
     trimResults(record,resultBytes(r));
-    const entry={id:'out_'+(++serial),nodeId:node?.id,r,path,name:configuredOutputName(record,r,path,node,++record.outputSerial),title:typeof node?.config?.outputTitle==='string'?node.config.outputTitle.trim().slice(0,160):''};
+    const entry={id:'out_'+(++serial),nodeId:node?.id,screen:node?.card==='out_screen',r,path,name:configuredOutputName(record,r,path,node,++record.outputSerial),title:typeof node?.config?.outputTitle==='string'?node.config.outputTitle.trim().slice(0,160):''};
     vault.unshift(entry);return entry;
   }
   function deleteResult(id){
@@ -1529,17 +1544,63 @@
     if(running)return;
     const entries=vault.filter(item=>item.r.runId===record?.runId&&(!nodeId||item.nodeId===nodeId)).reverse();
     outputFlow={record,entries,item:null};
-    $('outputWorkTitle').textContent=record?[record.title,runNames[record.status],record.runId].join(' · '):title;
-    $('outputChoices').innerHTML=entries.map(item=>'<button class="quiet" data-output-id="'+esc(item.id)+'">'+esc(item.title||format[item.r.type]||item.r.type)+' · '+esc(item.path)+' · '+esc(item.r.executionId||'')+'</button>').join('');
+    const choices=$('outputChoices');
+    choices.hidden=entries.length<2;
+    choices.replaceChildren(...entries.map((item,index)=>{
+      const label=item.title|| (isScreenResult(item)?'화면 결과':'파일');
+      const path=item.path?.replace(/^작업(?: \/ |$)/,'').replace(/(항목|반복) (\d+) \/ (\d+)/g,'$1 $2회/$3회');
+      const shorten=(value,limit)=>value.length>limit?value.slice(0,limit-1)+'…':value;
+      const labelParts=[String(index+1),shorten(label,24),path&&shorten(path,36),outputType(item.r)].filter(Boolean);
+      const option=new Option(labelParts.join(' · '),item.id);
+      option.dataset.outputId=item.id;
+      return option;
+    }));
     $('outputViewer').append($('monitorContent'));
     $('outputZip').hidden=!record||!entries.length;
     selectStudioOutput(entries.find(item=>item.id===itemId)||entries[0]||null);
     if(!$('outputStudio').open)$('outputStudio').showModal();
+    const initial=$('outputViewer').querySelector('.delivery-primary,.delivery-paper')||$('closeOutputStudio');
+    initial.focus({preventScroll:true});
   }
   function selectStudioOutput(item) {
     outputFlow.item=item;
-    $('outputChoices').querySelectorAll('[data-output-id]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.outputId===item?.id)));
+    $('outputChoices').value=item?.id||'';
+    $('outputStudioTitle').textContent=!item?'결과 스튜디오':isScreenResult(item)?'화면 결과':'파일 결과';
+    $('outputFeedback').textContent='';
     renderMonitor();
+    $('outputViewer').scrollTop=0;
+  }
+  function isScreenResult(item) {
+    // Retained results remain viewable even after their source card is removed.
+    return item.screen||item.r.diagnosticOnly||(!item.nodeId&&item.r.type==='text');
+  }
+  function outputType(result) {
+    return (suffix[result.type]||result.type).toUpperCase();
+  }
+  function studioDelivery(item,payload,state,metadata,review,body) {
+    const screen=isScreenResult(item),packaged=needsSourcePackage(payload);
+    const complete=state==='completed'&&!payload.diagnosticOnly;
+    const name=downloadName(payload,item.name);
+    const label=name.replace('_'+payload.runId+'_','_');
+    const heading=payload.diagnosticOnly?'응답 진단':!complete?'미완료 결과':
+      screen?'결과가 준비되었어요':'파일이 준비되었어요';
+    const download='<button id="downloadStep" class="'+(screen?'quiet':'delivery-primary')+'">'+
+      '<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>'+
+      (payload.diagnosticOnly?'진단 받기':packaged?'원본과 추출 안내 ZIP':complete?'파일 받기':'미완료 결과 받기')+'</button>';
+    const copy=payload.text?'<button id="copyOutput" class="'+(screen?'delivery-primary':'quiet')+'">결과 복사</button>':'';
+    const badge='<div class="delivery-name"><b>'+esc(outputType(payload))+(packaged?' · ZIP':'')+'</b><span title="'+esc(label)+'">'+esc(label)+'</span></div>';
+    const draft=payload.aiDraft||payload.citations||payload.diagnosticOnly
+      ?'<aside class="delivery-review" aria-label="AI 초안 검토 상태"><strong>AI 초안 · 사람 검토 필요</strong>'+
+        '<p>'+WCEngine.citationSummary(payload.citations).map(esc).join(' · ')+'</p>'+
+        '<p>문구 대조만으로 법률적·기술적 판단의 타당성을 확인할 수 없습니다.</p></aside>':'';
+    const art=complete?'<img src="assets/'+(screen?'result':'robot-happy')+'.webp" alt="">':'';
+    return '<section class="delivery '+(screen?'reading':'pickup')+'">'+
+      '<div class="delivery-hero">'+art+'<h3>'+heading+'</h3>'+(screen?copy:download+badge)+'</div>'+
+      draft+review+'<div class="delivery-paper" role="region" aria-label="'+(screen?'결과 본문':'파일 미리보기')+'" tabindex="0">'+body+'</div>'+
+      '<div class="delivery-tools">'+(screen?download:copy)+'</div>'+
+      '<details class="delivery-details"><summary>상세 정보</summary>'+
+      '<p>'+esc(item.title?item.title+' · ':'')+esc(item.path)+' · '+esc(item.r.engine||'')+' · '+esc(item.r.executionId||'')+'</p>'+
+      metadata+'</details></section>';
   }
   function closeOutputStudio() {
     if(!outputFlow)return;
@@ -1603,16 +1664,21 @@
           const tr=table.insertRow();
           for(const value of row.slice(0,30))tr.insertCell().textContent=value.slice(0,2000);
         }
-        wrapper.append(table);preview.before(wrapper);
+        wrapper.append(table);
+        const raw=document.createElement('details');
+        raw.innerHTML='<summary>CSV 원문 보기</summary>';
+        preview.before(wrapper,raw);raw.append(preview);
         if(rows.length>100||rows[0]?.length>30){
           const limit=document.createElement('p');limit.textContent='처음 100행 · 30열까지 표시합니다.';wrapper.after(limit);
         }
       }catch{ /* Preserve the original text when a partial CSV cannot be parsed. */ }
     }
-    if(result.type==='text'&&/^(?:#{1,6} |[-*] )/m.test(result.text||'')){
+    if(result.type==='text'&&result.text?.length<=40000&&/^(?:#{1,6} |[-*] )/m.test(result.text)){
+      const lines=result.text.split('\n');
+      if(lines.length>1000)return;
       const formatted=document.createElement('div');
       formatted.className='studio-formatted';
-      for(const line of result.text.slice(0,40000).split('\n').slice(0,1000)){
+      for(const line of lines){
         const heading=line.match(/^(#{1,6}) (.*)$/);
         const el=document.createElement(heading?'h'+Math.min(6,heading[1].length+2):'div');
         el.textContent=heading?heading[2]:line.replace(/^[-*] /,'• ');
@@ -1745,10 +1811,7 @@
       $('expandInput').setAttribute('aria-pressed',String(expanded));
       $('expandInput').textContent=expanded?'기본 크기':'전체 화면';
     };
-    $('outputChoices').onclick=e=>{
-      const button=e.target.closest('[data-output-id]');
-      if(button)selectStudioOutput(outputFlow.entries.find(item=>item.id===button.dataset.outputId));
-    };
+    $('outputChoices').onchange=e=>selectStudioOutput(outputFlow.entries.find(item=>item.id===e.target.value));
     $('outputStudio').addEventListener('close',()=>{if(!$('outputStudio').open)closeOutputStudio();});
     $('closeOutputStudio').onclick=closeOutputStudio;
     $('outputZip').onclick=()=>outputFlow?.record&&showResultZip(outputFlow.record.runId);

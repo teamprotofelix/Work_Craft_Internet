@@ -88,9 +88,16 @@
   <footer class="studio-modal-foot"><p id="inputDestination" role="status"></p><div class="actions"><button id="stopInputRead" class="quiet" hidden>읽기 중단</button><button id="closeInputStudio" class="quiet">닫기</button><button id="continueRun" class="primary">확인하고 실행</button></div></footer>
 </dialog>
 <dialog id="outputStudio" class="studio-modal" aria-labelledby="outputStudioTitle">
-  <header class="studio-modal-head"><div><h2 id="outputStudioTitle">결과 스튜디오</h2><p id="outputWorkTitle"></p></div><button id="closeOutputStudio" class="quiet">닫기</button></header>
-  <div class="studio-modal-content"><div id="outputChoices" class="studio-choices"></div><div id="outputViewer"></div></div>
-  <footer class="studio-modal-foot"><button id="outputZip" class="primary">전체 실행 ZIP</button></footer>
+  <header class="studio-modal-head">
+    <h2 id="outputStudioTitle">결과 스튜디오</h2>
+    <select id="outputChoices" aria-label="다른 결과 선택" hidden></select>
+    <button id="closeOutputStudio" class="quiet">닫기</button>
+  </header>
+  <div class="studio-modal-content" id="outputViewer"></div>
+  <footer class="studio-modal-foot">
+    <span role="status" id="outputFeedback"></span>
+    <button id="outputZip" class="quiet">전체 실행 ZIP</button>
+  </footer>
 </dialog>
 <input id="filePicker" type="file" hidden><input id="refPicker" type="file" accept=".txt,.md,.csv,.pdf,.hwpx,.docx" hidden><input id="importPicker" type="file" accept=".json,application/json" hidden>
 </div>
