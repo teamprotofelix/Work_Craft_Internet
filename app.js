@@ -462,7 +462,12 @@
     $('libCount').textContent=list.length+' / '+cards.length;
     $('cardList').innerHTML=list.length?list.map(c=>{
       const plan=connectionPlan(c.id,context.position);
-      return '<button class="tool" data-card="'+c.id+'" data-cat="'+c.cat+'" data-role="'+esc(c.role)+'" draggable="'+!running+'" '+(running?'disabled':'')+' title="'+esc(c.desc)+'">'+sprite(c)+'<span><strong>'+esc(c.name)+'</strong><small>'+esc(c.desc)+'</small>'+roleBadge(c)+'<em>'+esc(roleMode(c))+' · '+esc(format[c.input])+' → '+esc(format[c.output])+'</em>'+(plan.converter?'<small class="conversion-hint">＋ '+esc(byId[plan.converter].name)+' 자동 연결</small>':'')+'</span><b class="touch-card-grip" title="카드를 스케치북으로 끌기" aria-hidden="true">⠿</b></button>';
+      return `<button class="tool" data-card="${c.id}" data-cat="${c.cat}" data-role="${esc(c.role)}" draggable="${!running}" ${running?'disabled':''} title="${esc(c.desc)}">
+        <span class="deck-art"><img src="assets/${esc(c.img)}.webp" alt="" width="62" height="62" loading="lazy" decoding="async" draggable="false"><b class="touch-card-grip" title="카드를 스케치북으로 끌기" aria-hidden="true">⠿</b></span>
+        <span class="deck-copy"><span class="deck-category">${esc(filterLabel(c.cat))}</span><strong>${esc(c.name)}</strong><small>${esc(c.desc)}</small></span>
+        <em>${esc(format[c.input])} → ${esc(format[c.output])}</em>
+        ${plan.converter?'<small class="conversion-hint">＋ '+esc(byId[plan.converter].name)+' 자동 연결</small>':''}
+      </button>`;
     }).join(''):'<p class="empty">조건에 맞는 카드가 없습니다. 검색어 또는 형식 필터를 바꾸세요.</p>';
     let tools=$('connectionTools');
     if(!tools){tools=document.createElement('div');tools.id='connectionTools';tools.className='connection-tools';$('libraryHint').before(tools);}
@@ -605,7 +610,7 @@
       const event=trace.latest.get(n.id),isActive=!!event&&event.executionId===active;
       for(const state of ['idle','running','waiting','done','partial','error','stopped','skipped'])el.classList.toggle(state,(n.status||'idle')===state);
       el.classList.toggle('active-execution',isActive);
-      el.classList.toggle('execution-expand',isActive&&n.status==='running'&&!!board&&WCSpatial.canEmphasize(n,nodes));
+      el.classList.toggle('recent-result',!!n.result&&event?.completedOperation===true&&Date.now()-Date.parse(event.at)<1600);
       if(!event)continue;
       el.dataset.executionId=event.executionId;
       const label=el.querySelector('.state'),detail=el.querySelector('.node-description');
@@ -655,7 +660,11 @@
     $('validity').className='validity'+(errors.length?' bad':'');
     $('validity').textContent=errors.length?'⚠ '+errors[0].msg+(errors.length>1?' 외 '+(errors.length-1)+'건':''):'✓ 연결 준비 완료';
     $('track').classList.toggle('list-view',viewMode==='list');
-    if(viewMode==='canvas'){ensureBoard();board.update({steps,selected,bad,running,sketchbook,target,autoFit});}
+    if(viewMode==='canvas'){
+      ensureBoard();
+      const needsInput=new Set(errors.filter(error=>error.source).map(error=>error.id));
+      board.update({steps,selected,bad,needsInput,running,sketchbook,target,autoFit});
+    }
     else{const scroll=$('track').scrollTop;$('track').innerHTML=steps.length?renderLane(steps,'root',bad):'<div class="empty">'+image('blueprint')+'<b>새 업무 흐름을 만들어 보세요.</b><p>입력 → 처리 → 출력 순서로 카드를 연결합니다.</p></div>'+insertButton('root',0,true);$('track').scrollTop=scroll;}
     ['canvas','list'].forEach(mode=>{const b=$(mode+'ViewBtn');if(b){b.classList.toggle('active',viewMode===mode);b.setAttribute('aria-pressed',String(viewMode===mode));}});
     $('workSourceBudget').textContent='원문·첨부·되돌리기 약 '+(sourceBytes(true)/MIB).toFixed(1)+' / 64 MiB · 한도에 가까우면 오래된 되돌리기부터 정리';
@@ -1521,9 +1530,14 @@
 
   function initializeStudio() {
     const media=matchMedia('(prefers-color-scheme: dark)'),prefs=readJSON('workcraft.studio.v1')||{};
-    $('themeChoice').value=['system','light','dark'].includes(prefs.theme)?prefs.theme:'system';
+    $('themeChoice').value=['system','light','dark'].includes(prefs.theme)?prefs.theme:'light';
     $('autoCloseDrawer').checked=prefs.autoClose!==false;
-    const applyTheme=()=>{document.documentElement.dataset.studioTheme=$('themeChoice').value==='system'?(media.matches?'dark':'light'):$('themeChoice').value;};
+    const applyTheme=()=>{
+      const choice=$('themeChoice').value;
+      const theme=choice==='system'?(media.matches?'dark':'light'):choice;
+      document.documentElement.dataset.studioTheme=theme;
+      document.querySelector('meta[name="theme-color"]').content=theme==='dark'?'#101c2d':'#f6f9fc';
+    };
     const savePreferences=()=>{
       applyTheme();
       try{localStorage.setItem('workcraft.studio.v1',JSON.stringify({theme:$('themeChoice').value,autoClose:$('autoCloseDrawer').checked}));}catch{}
@@ -1531,7 +1545,7 @@
     enablePaletteDrag();
     applyTheme();media.addEventListener?.('change',applyTheme);
     $('themeChoice').onchange=savePreferences;$('autoCloseDrawer').onchange=savePreferences;
-    $('studioVersion').textContent='WorkCraft '+WORKCRAFT_VERSION+' · Touch Studio';
+    $('studioVersion').textContent='WorkCraft '+WORKCRAFT_VERSION+' · Presentation Polish';
     $('toolsBtn').onclick=()=> $('toolDrawer').hidden?openDrawer('tool','cards',$('toolsBtn')):closeDrawer('toolDrawer');
     $('menuBtn').onclick=()=>openDrawer('tool','menu',$('menuBtn'));
     $('workspaceBtn').onclick=()=> $('workspaceDrawer').hidden?openDrawer('workspace',pendingApproval?'execution':'settings',$('workspaceBtn')):closeDrawer('workspaceDrawer');
@@ -1816,7 +1830,13 @@
   }
   // Event handlers delegate to stable containers so the editor remains responsive after updates.
   $('recipes').onclick=e=>{const b=e.target.closest('[data-recipe]');if(b){loadRecipe(b.dataset.recipe);closeDrawer('toolDrawer',false);}};
-  $('filters').onclick=e=>{const b=e.target.closest('[data-filter]');if(b){filter=b.dataset.filter;renderLibrary();}};
+  $('filters').onclick=e=>{
+    const button=e.target.closest('[data-filter]');
+    if(!button)return;
+    filter=button.dataset.filter;
+    renderLibrary();
+    $('filters').querySelector('[aria-pressed="true"]').focus({preventScroll:true});
+  };
   $('cardSearch').oninput=renderLibrary;
   $('cardList').onclick=e=>{const b=e.target.closest('[data-card]');if(b)addCard(b.dataset.card);};
   function actions(e) {

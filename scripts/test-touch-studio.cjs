@@ -135,6 +135,92 @@ async function boardLoad(page) {
   });
 }
 
+async function presentationControls(browser,origin) {
+  const context=await browser.newContext({
+    viewport:{width:360,height:800},hasTouch:true,colorScheme:'dark',reducedMotion:'reduce',serviceWorkers:'block'
+  });
+  try{
+    const page=await context.newPage();
+    const theme=()=>page.locator('html').getAttribute('data-studio-theme');
+    const viewport=page.locator('#boardViewport');
+    const overflow=page.locator('.board-more summary');
+    const map=page.locator('#boardMinimap');
+    const minimap=page.locator('[data-board-action="toggle-minimap"]');
+    await page.goto(origin+'/workcraft/');
+    assert.equal(await theme(),'light');
+    assert.equal(await map.isVisible(),false);
+    const bounds=await viewport.boundingBox();
+    const primary=await page.locator('.board-toolbar').evaluate(toolbar=>{
+      const visible=[...toolbar.querySelectorAll('button,summary')].filter(button=>button.offsetWidth);
+      return {rows:new Set(visible.map(button=>button.offsetTop)).size,right:Math.max(...visible.map(button=>button.getBoundingClientRect().right))};
+    });
+    assert.equal(primary.rows,1);
+    assert(primary.right<=360,'primary tools must fit without wrapping');
+    await overflow.press('Enter');
+    await minimap.click();
+    assert.equal(await map.isVisible(),true);
+    assert(await map.locator('.map-viewport').count());
+    assert.deepEqual(await viewport.boundingBox(),bounds,'minimap must not resize camera');
+    await overflow.press('Enter');
+    assert.equal(await minimap.getAttribute('aria-expanded'),'true');
+    await minimap.press('Escape');
+    assert.equal(await minimap.isVisible(),false);
+    assert.equal(await overflow.evaluate(el=>el===document.activeElement),true);
+
+    await page.locator('#menuBtn').click();
+    await page.locator('#themeChoice').selectOption('system');
+    assert.equal(await theme(),'dark');
+    await page.emulateMedia({colorScheme:'light'});
+    await page.waitForFunction(()=>document.documentElement.dataset.studioTheme==='light');
+    await page.locator('#themeChoice').selectOption('dark');
+    await page.reload();
+    assert.equal(await theme(),'dark');
+    await page.locator('#menuBtn').click();
+    assert.equal(await page.locator('#themeChoice').inputValue(),'dark');
+    await page.locator('#themeChoice').selectOption('light');
+    await page.locator('[data-close-drawer="toolDrawer"]').click();
+
+    await page.setViewportSize({width:1024,height:768});
+    await minimap.waitFor();
+    assert.equal(await overflow.isVisible(),false);
+    await page.locator('#toolsBtn').click();
+    const deck=page.locator('#cardList');
+    assert.equal(await deck.locator('.tool').count(),57);
+    assert.equal(await deck.evaluate(el=>getComputedStyle(el).gridTemplateColumns.split(' ').length),2);
+    const drawer=page.locator('#toolDrawer');
+    await drawer.evaluate(el=>el.scrollTop=el.scrollHeight);
+    assert(await drawer.evaluate(el=>el.scrollTop>0));
+    await page.locator('[data-filter="변환"]').click();
+    assert(await deck.locator('.tool').count()<57);
+    await page.locator('#cardSearch').fill('텍스트 정리');
+    const card=deck.locator('[data-card="txt_clean"]');
+    assert.equal(await deck.locator('.tool').count(),1);
+    await card.locator('img').evaluate(img=>img.decode());
+    const grip=await card.locator('.touch-card-grip').boundingBox();
+    const client=await context.newCDPSession(page);
+    await client.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:grip.x+22,y:grip.y+22}]});
+    await client.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:710,y:270}]});
+    await client.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+    await page.locator('.sketch-node.selected .sketch-card-title strong',{hasText:'텍스트 정리'}).waitFor();
+    assert.equal(await drawer.isVisible(),false);
+
+    await page.locator('#saveBtn').click();
+    await page.locator('#designName').fill('프레젠테이션 검증');
+    await page.locator('#confirmSave').click();
+    assert.equal(await page.locator('#pipelineTitle').textContent(),'프레젠테이션 검증');
+    await page.locator('#newBtn').click();
+    await page.locator('#toolsBtn').click();
+    await page.locator('[data-tool-tab="designs"]').click();
+    await page.locator('#savedBtn').click();
+    await page.locator('[data-load="0"]').click();
+    assert.equal(await page.locator('#pipelineTitle').textContent(),'프레젠테이션 검증');
+    assert.equal(await page.locator('.sketch-node strong',{hasText:'텍스트 정리'}).count(),1);
+    console.log('Presentation controls: light first visit, dark/system restore, compact overflow, minimap, deck and touch placement passed.');
+  }finally{
+    await context.close();
+  }
+}
+
 async function localPDFInput(page) {
   await page.locator('#toolsBtn').click();
   await page.locator('[data-tool-tab="designs"]').click();
@@ -317,6 +403,7 @@ async function main() {
   const browser=await chromium.launch({executablePath:process.env.WORKCRAFT_CHROMIUM,args:['--no-sandbox']});
   try{
     await conditionalInputs(browser,service.origin);
+    await presentationControls(browser,service.origin);
     const ctx=await browser.newContext({viewport:{width:1280,height:800},hasTouch:true, acceptDownloads:true});
     const page=await ctx.newPage(),errors=[];
     page.on('pageerror',error=>errors.push(error.message));
