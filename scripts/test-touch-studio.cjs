@@ -65,9 +65,9 @@ async function touch(page) {
   const hold=await first.boundingBox();
   const point={x:hold.x+hold.width*.45,y:hold.y+hold.height*.4,id:3};
   await send('touchStart',[point]);
-  await page.locator('#dialog [data-card-action="open"]').waitFor();
+  await page.locator('#cardActionMenu [data-card-action="input"]').waitFor();
   await send('touchEnd');
-  await page.locator('#dialog [data-close]').click();
+  await page.locator('#cardActionMenu [data-card-action="close"]').click();
   assert.equal(await page.locator('#inputStudio').isVisible(),false);
   const current=await first.boundingBox();
   const from={x:current.x+current.width*.45,y:current.y+current.height*.4,id:4};
@@ -221,10 +221,253 @@ async function presentationControls(browser,origin) {
   }
 }
 
+async function interactiveStudio(browser,origin) {
+  const context=await browser.newContext({
+    viewport:{width:1440,height:900},reducedMotion:'reduce',acceptDownloads:true,serviceWorkers:'block'
+  });
+  const page=await context.newPage(),errors=[];
+  page.on('pageerror',error=>errors.push(error.message));
+  page.setDefaultTimeout(8000);
+  const board=page.locator('#boardViewport');
+  const menu=page.locator('#cardActionMenu');
+  const action=name=>menu.locator('[data-card-action="'+name+'"]');
+  const node=name=>page.locator('.sketch-node').filter({has:page.getByText(name,{exact:true})}).first();
+  const openMenu=entry=>entry.locator('[data-card-menu]').click();
+  const fullscreen=()=>page.evaluate(()=>document.fullscreenElement?.id||'');
+  const checkFullscreen=async()=>assert.equal(await fullscreen(),'studioRoot');
+  const positions=()=>page.locator('.sketch-node').evaluateAll(nodes=>nodes.map(node=>node.getAttribute('style')));
+  const fit=()=>page.locator('[data-board-action="fit"]').click();
+  const waitForCount=n=>page.waitForFunction(n=>document.querySelectorAll('.sketch-node').length===n,n);
+  try {
+    await page.goto(origin+'/workcraft/');
+    await board.waitFor();
+    const input=node('키보드 입력');
+    const originalPositions=await positions();
+    const storedBefore=await page.evaluate(()=>localStorage.getItem('workcraft.pipeline.v3'));
+    await openMenu(input);
+    assert.equal(await page.locator('dialog[open]').count(),0);
+    assert.equal(await input.evaluate(el=>el.classList.contains('selected')),true);
+    const anchor=await input.boundingBox(),popup=await menu.boundingBox();
+    assert(popup.x>=anchor.x+anchor.width-1||popup.y>=anchor.y+anchor.height-1||
+      popup.x+popup.width<=anchor.x+1||popup.y+popup.height<=anchor.y+1);
+    assert.equal(await action('duplicate').count(),0);
+    await action('close').click();
+    assert.deepEqual(await positions(),originalPositions);
+    assert.equal(await page.evaluate(()=>localStorage.getItem('workcraft.pipeline.v3')),storedBefore);
+    assert.equal(await page.locator('#undoBtn').isEnabled(),false);
+
+    const branch=node('분기');
+    await branch.locator('.node-select').click({button:'right'});
+    assert.equal(await menu.locator('h2').textContent(),'분기');
+    const font=await action('duplicate').evaluate(el=>getComputedStyle(el).fontSize);
+    await page.keyboard.press('Escape');
+    assert.equal(await menu.isVisible(),false);
+    await branch.locator('.node-select').press('Shift+F10');
+    assert.equal(await menu.locator('h2').textContent(),'분기');
+    await page.keyboard.press('Escape');
+    assert.equal(await branch.locator('.node-select').evaluate(el=>el===document.activeElement),true);
+    await page.locator('[data-board-action="zoom-in"]').click();
+    await branch.locator('.node-select').press('ContextMenu');
+    assert.equal(await action('duplicate').evaluate(el=>getComputedStyle(el).fontSize),font);
+    await page.locator('#pipelineTitle').click();
+    assert.equal(await menu.isVisible(),false);
+    await fit();
+
+    await page.locator('[data-board-action="fullscreen"]').click();
+    await page.waitForFunction(()=>document.fullscreenElement?.id==='studioRoot');
+    await page.locator('#designsBtn').click();
+    await checkFullscreen();
+    assert.equal(await page.locator('#toolsBtn').getAttribute('aria-expanded'),'false');
+    await page.locator('#saveDesignBtn').click();
+    await page.locator('#designName').fill('전체 화면 검증');
+    await page.locator('#confirmSave').click();
+    await page.locator('[data-close-drawer="toolDrawer"]').click();
+    await checkFullscreen();
+
+    await page.locator('#toolsBtn').click();
+    await page.locator('[data-filter="변환"]').click();
+    await page.locator('#cardSearch').fill('텍스트 정리');
+    await page.locator('[data-card="txt_clean"]').click();
+    await waitForCount(7);
+    await page.locator('#toolsBtn').click();
+    await page.locator('[data-card="txt_clean"]').dragTo(board,{targetPosition:{x:800,y:280}});
+    await waitForCount(8);
+    await checkFullscreen();
+    await page.locator('#designsBtn').click();
+    await page.locator('#savedBtn').click();
+    await page.locator('[data-load="0"]').click();
+    await waitForCount(6);
+    await checkFullscreen();
+    await fit();
+
+    const output=node('PDF 출력');
+    await openMenu(output);
+    assert.equal(await action('after').count(),0);
+    assert.equal(await action('connect').count(),0);
+    await action('settings').click();
+    await page.locator('#workspaceDrawer').waitFor();
+    await page.locator('#cfg_outputTitle').fill('발표용 결과');
+    await page.locator('#returnToCard').click();
+    await checkFullscreen();
+
+    await fit();
+    await openMenu(input);
+    await action('after').click();
+    await page.locator('#cardSearch').fill('텍스트 정리');
+    await page.locator('[data-card="txt_clean"]').click();
+    await waitForCount(7);
+    const transform=node('텍스트 정리');
+    await openMenu(transform);
+    await action('duplicate').click();
+    await waitForCount(8);
+    await page.locator('.sketch-node.selected .node-select').press('Shift+F10');
+    await action('remove').click();
+    await page.locator('#dialog [data-close]').click();
+    await waitForCount(8);
+    await page.locator('.sketch-node.selected .node-select').press('Shift+F10');
+    await action('remove').click();
+    await page.locator('#confirmCardDelete').click();
+    await waitForCount(7);
+    await page.locator('#undoBtn').click();
+    await waitForCount(8);
+    await page.locator('#redoBtn').click();
+    await waitForCount(7);
+    await checkFullscreen();
+
+    await fit();
+    await input.locator('.node-select').press('Shift+F10');
+    await action('connect').click();
+    assert.equal(await page.locator('#boardViewport').evaluate(el=>el.classList.contains('is-connecting')),true);
+    await input.locator('.node-select').press('Shift+F10');
+    await action('disconnect').click();
+    assert.equal(await page.locator('#boardViewport').evaluate(el=>el.classList.contains('is-connecting')),false);
+    await input.locator('.node-select').press('Shift+F10');
+    await action('connect').click();
+    await branch.locator('[data-port-in]').click();
+    assert.equal(await page.locator('#boardViewport').evaluate(el=>el.classList.contains('is-connecting')),false);
+    await page.locator('#undoBtn').click();
+    await branch.locator('.node-select').press('Shift+F10');
+    await action('before').click();
+    await page.locator('[data-filter="명령"]').click();
+    await page.locator('#cardSearch').fill('문서 분량 확인');
+    await page.locator('[data-card="txt_stats"]').click();
+    await waitForCount(8);
+    await page.locator('#undoBtn').click();
+    await waitForCount(7);
+
+    await input.locator('.node-select').press('Shift+F10');
+    await action('input').click();
+    await page.locator('#cfg_text').fill('전체 화면 로컬 합성 문서');
+    await page.locator('#closeInputStudio').click();
+    await page.locator('#designsBtn').click();
+    await page.locator('#saveDesignBtn').click();
+    await page.locator('#confirmSave').click();
+    const jsonEvent=page.waitForEvent('download');
+    await page.locator('#exportDesignsBtn').click();
+    const json=await jsonEvent;
+    const bytes=await readFile(await json.path());
+    assert(!bytes.toString().includes('전체 화면 로컬 합성 문서'));
+    const chooser=page.waitForEvent('filechooser');
+    await page.locator('#importDesignBtn').click();
+    await (await chooser).setFiles({name:'design.json',mimeType:'application/json',buffer:bytes});
+    await page.locator('#dialog [data-load]').first().waitFor();
+    await page.locator('#dialog [data-load]').first().click();
+    await page.locator('#replaceWorkBtn').waitFor();
+    await page.locator('#dialog [data-close]').click();
+    await page.locator('[data-close-drawer="toolDrawer"]').click();
+    await checkFullscreen();
+
+    await page.locator('#runBtn').click();
+    assert.equal(await page.locator('#cfg_text').inputValue(),'전체 화면 로컬 합성 문서');
+    await page.locator('#continueRun').click();
+    await page.locator('#outputStudio').waitFor();
+    await checkFullscreen();
+    const pdfEvent=page.waitForEvent('download');
+    await page.locator('#downloadStep').click();
+    assert.match((await pdfEvent).suggestedFilename(),/\.pdf$/);
+    await page.locator('#closeOutputStudio').click();
+    await output.locator('.node-select').press('Shift+F10');
+    await action('download').waitFor();
+    const actionDownload=page.waitForEvent('download');
+    await action('download').click();
+    assert.match((await actionDownload).suggestedFilename(),/\.pdf$/);
+    await page.locator('#workspaceBtn').click();
+    await page.locator('[data-work-tab="execution"]').click();
+    await page.locator('[data-view="log"]').click();
+    assert.match(await page.locator('#monitorContent').textContent(),/완료/);
+    await page.locator('[data-close-drawer="workspaceDrawer"]').click();
+    await page.locator('#designsBtn').click();
+    await page.locator('[data-recipe="branch_files"]').click();
+    await page.locator('#replaceWorkBtn').click();
+    await waitForCount(6);
+    await checkFullscreen();
+    await page.locator('#menuBtn').click();
+    await page.locator('#newMenuBtn').click();
+    await waitForCount(0);
+    await checkFullscreen();
+    await page.locator('#exitStudioBtn').click();
+    await page.waitForFunction(()=>!document.fullscreenElement);
+
+    await page.evaluate(()=>Object.defineProperty(document.getElementById('studioRoot'),'requestFullscreen',{
+      configurable:true,value:()=>Promise.reject(new DOMException('denied','NotAllowedError'))
+    }));
+    await page.locator('[data-board-action="fullscreen"]').click();
+    await page.locator('#studioRoot.studio-focus').waitFor();
+    assert.equal(await fullscreen(),'');
+    await page.locator('#toolsBtn').click();
+    assert.equal(await page.locator('#toolDrawer').isVisible(),true);
+    await page.locator('[data-close-drawer="toolDrawer"]').click();
+    await page.locator('#exitStudioBtn').click();
+    assert.equal(await page.locator('#studioRoot.studio-focus').count(),0);
+    await page.evaluate(()=>Object.defineProperty(document,'fullscreenEnabled',{configurable:true,value:false}));
+    await page.locator('[data-board-action="fullscreen"]').click();
+    await page.locator('#studioRoot.studio-focus').waitFor();
+    assert.equal(await fullscreen(),'');
+    await page.keyboard.press('Escape');
+    assert.equal(await page.locator('#studioRoot.studio-focus').count(),0);
+    assert.deepEqual(errors,[]);
+    console.log('Context menu, edits and native fullscreen studio passed.');
+  }finally{
+    await context.close();
+  }
+}
+
+async function runningStudio(browser,origin) {
+  const context=await browser.newContext({viewport:{width:1440,height:900},reducedMotion:'reduce'});
+  try{
+    const page=await context.newPage();
+    await page.addInitScript(()=>{
+      const last={name:'실행 중 조작 검증',steps:[{card:'in_keyboard'},{card:'gate'},{card:'out_screen'}]};
+      localStorage.setItem('workcraft.pipeline.v3',JSON.stringify({last}));
+    });
+    await page.goto(origin+'/workcraft/');
+    await page.locator('[data-board-action="fullscreen"]').click();
+    await page.waitForFunction(()=>document.fullscreenElement?.id==='studioRoot');
+    await page.locator('#runBtn').click();
+    await page.locator('#cfg_text').fill('승인 전 실행 중단 검증');
+    await page.locator('#continueRun').click();
+    await page.locator('#approveGate').waitFor();
+    const target=page.locator('.sketch-node').first().locator('.node-select');
+    await target.press('Shift+F10');
+    const menu=page.locator('#cardActionMenu');
+    await menu.waitFor();
+    assert.equal(await menu.locator('[data-card-action="duplicate"],[data-card-action="remove"],[data-card-action="before"],[data-card-action="after"],[data-card-action="connect"]').count(),0);
+    await page.locator('#stopBtn').click();
+    await page.locator('#stopBtn').waitFor({state:'hidden'});
+    assert.equal(await page.evaluate(()=>document.fullscreenElement?.id),'studioRoot');
+    await page.locator('#exitStudioBtn').click();
+    await page.waitForFunction(()=>!document.fullscreenElement);
+    console.log('Running edits stayed restricted and native fullscreen survived Stop.');
+  }finally{
+    await context.close();
+  }
+}
+
 async function localPDFInput(page) {
   await page.locator('#toolsBtn').click();
   await page.locator('[data-tool-tab="designs"]').click();
   await page.locator('[data-recipe="patent"]').click();
+  if(await page.locator('#replaceWorkBtn').isVisible())await page.locator('#replaceWorkBtn').click();
   await page.locator('#runBtn').click();
   const buffer=await page.evaluate(async()=>{
     const blob=await WCPDF.create(WC.samples.patent.text);
@@ -404,6 +647,8 @@ async function main() {
   try{
     await conditionalInputs(browser,service.origin);
     await presentationControls(browser,service.origin);
+    await interactiveStudio(browser,service.origin);
+    await runningStudio(browser,service.origin);
     const ctx=await browser.newContext({viewport:{width:1280,height:800},hasTouch:true, acceptDownloads:true});
     const page=await ctx.newPage(),errors=[];
     page.on('pageerror',error=>errors.push(error.message));
@@ -414,7 +659,7 @@ async function main() {
     assert(manifest.scope.endsWith('/workcraft/'));
     assert.equal(manifest.data.display,'standalone');
     await touch(page);
-    for(const [width,height] of [[360,800],[800,1280],[1280,800],[1024,1366],[1366,1024],[1920,1080]]){
+    for(const [width,height] of [[360,800],[390,844],[800,600],[800,1280],[1024,768],[1280,800],[1440,900],[1920,1080]]){
       await page.setViewportSize({width,height});
       const bounds=await page.locator('#boardViewport').boundingBox();
       assert(bounds.width<=width&&bounds.height>height*.4,JSON.stringify({width,height,bounds}));
@@ -496,7 +741,7 @@ async function main() {
     networkUnavailable=false;
     assert.deepEqual(errors,[]);
     console.log('Synthetic renderer measurements:',JSON.stringify(await boardLoad(page)));
-    console.log('Touch, history, six viewports, output, offline PDF, scope and update checks passed.');
+    console.log('Touch, history, eight viewports, output, offline PDF, scope and update checks passed.');
     console.log('Built-in designs executed with mock LLM:',await recipeRuns(page));
   }finally{
     await browser.close();

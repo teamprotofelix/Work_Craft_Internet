@@ -323,3 +323,80 @@ body:has(.studio-header) { display:flex; flex-direction:column; height:100vh; he
   .sketch-node .node-port:hover:not(:disabled) { scale:1; }
   .sketch-node.step.recent-result::after { opacity:0; }
 }
+
+/* The fullscreen root owns the same canvas, drawers, editors and file pickers. */
+#studioRoot {
+  display:flex; flex-direction:column; width:100%; height:100vh; height:100dvh;
+  min-height:0; overflow:hidden; background:var(--studio-surface);
+}
+#studioRoot:fullscreen { height:100%; }
+#studioRoot.studio-focus { position:fixed; inset:0; z-index:100; }
+#studioRoot:is(:fullscreen,.studio-focus) .command-extra { display:none; }
+#exitStudioBtn { font-size:13px; }
+@media(max-width:479px) {
+  #exitStudioBtn { max-width:62px; white-space:normal; line-height:1.15; }
+}
+
+/* The library launchers stay in the workspace coordinate system. */
+#workshop { position:relative; }
+.sketchbook-tools {
+  position:absolute; inset:50% auto auto max(8px, env(safe-area-inset-left)); transform:translateY(-50%);
+  z-index:3; display:grid; gap:8px;
+}
+.sketchbook-tools button {
+  width:62px; height:62px; display:grid; place-content:center; justify-items:center; gap:1px;
+  padding:4px; border:1px solid var(--studio-border); border-radius:12px;
+  background:var(--studio-card); color:var(--ink); box-shadow:0 2px 0 var(--studio-border),0 5px 14px var(--studio-depth);
+  font-size:12px; line-height:1.1; font-weight:700;
+  transition:transform .15s ease, box-shadow .15s ease;
+}
+.sketchbook-tools :is(img,.studio-sprite) { width:34px; height:34px; object-fit:contain; }
+.sketchbook-tools button[aria-expanded="true"] {
+  color:var(--studio-active-ink); background:var(--studio-active); border-color:var(--studio-focus);
+}
+.sketchbook-tools button:active { transform:translateY(1px); }
+@media(hover:hover) and (pointer:fine) {
+  .sketchbook-tools button:hover:not(:active) { transform:translateY(-2px); box-shadow:0 3px 0 var(--studio-border),0 8px 16px var(--studio-depth); }
+}
+@media(min-width:600px) {
+  .shell:has(#toolDrawer:not([hidden],.palette-drag-active)) .sketchbook-tools { inset-inline-start:calc(min(454px,96%) + 10px); z-index:6; }
+}
+@media(max-width:599px) {
+  .sketchbook-tools { top:auto; bottom:calc(25px + env(safe-area-inset-bottom)); transform:none; gap:6px; }
+  .sketchbook-tools button { width:46px; height:48px; font-size:11px; }
+  .sketchbook-tools :is(img,.studio-sprite) { width:25px; height:25px; }
+}
+.design-commands { display:flex; gap:5px; flex-wrap:wrap; margin-block:8px; }
+.studio-drawer.palette-drag-active { pointer-events:none; }
+
+.card-action-menu {
+  position:fixed; z-index:7; width:248px; overflow:auto; overscroll-behavior:contain;
+  padding:8px; border:1px solid var(--studio-focus); border-radius:12px;
+  background:var(--studio-surface); color:var(--ink); box-shadow:0 8px 24px var(--studio-depth);
+}
+.card-action-menu h2 {
+  margin:0 0 6px; padding:1px 4px 5px; border-bottom:1px solid var(--studio-border);
+  font-size:14px; color:var(--ink);
+}
+.card-action-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:4px; }
+.card-action {
+  --action-ink:var(--ink); --action-border:var(--studio-border);
+  display:flex; align-items:center; gap:5px; min-height:36px; padding:4px 5px;
+  border:1px solid var(--action-border); border-radius:7px; color:var(--action-ink);
+  background:var(--studio-card); text-align:left; font-size:13px; font-weight:650; line-height:1.25;
+}
+.card-action svg { width:17px; height:17px; flex:none; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
+.card-action:hover { background:var(--studio-hover); border-color:var(--action-ink); }
+.card-action.blue { --action-ink:#174e91; }
+.card-action.teal { --action-ink:#08665d; }
+.card-action.danger { --action-ink:#aa2238; --action-border:#d9949d; color:var(--action-ink)!important; }
+.card-action.danger svg { stroke-width:2.8; }
+[data-studio-theme="dark"] .card-action.blue { --action-ink:#a9d0ff; }
+[data-studio-theme="dark"] .card-action.teal { --action-ink:#9ee9d8; }
+[data-studio-theme="dark"] .card-action.danger { --action-ink:#ffadba; --action-border:#a55969; }
+@media(pointer:coarse) { .card-action { min-height:44px; } }
+@media(max-width:360px) { .card-action-menu { width:224px; } }
+@media(prefers-reduced-motion:reduce) {
+  .sketchbook-tools button { transition:none; }
+  .sketchbook-tools button:hover:not(:active),.sketchbook-tools button:active { transform:none; }
+}

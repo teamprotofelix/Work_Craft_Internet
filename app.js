@@ -34,6 +34,7 @@
   const downloadURLs=new Map(),resultDownloads=new Map();
   let workId=0,workSerial=0,packageController=null;
   let redoStack=[],inputFlow=null,outputFlow=null,drawerTrigger=null,geometryBefore=null;
+  let cardActions=null,fullscreenPending=false;
   const referenceCards=new Set(['txt_bundle','llm_compare','compare','llm_review']);
   const isReferenceCard=n=>byId[n.card].cat==='심사품질'||referenceCards.has(n.card);
   const referenceRequired=n=>['txt_bundle','llm_compare','compare'].includes(n.card);
@@ -327,7 +328,7 @@
   }
   function addCard(card,position=target,canvasPoint=pendingCanvasPoint) {
     if(running||!Object.hasOwn(byId,card))return;
-    const p=position||defaultTarget(card),list=lane(p.key);
+    const p=position||target||defaultTarget(card),list=lane(p.key);
     if(!list)return toast('추가할 위치를 다시 선택하세요.');
     if(byId[card].cat==='입력'&&(p.key!=='root'||p.index!==0))return toast('입력 카드는 전체 흐름의 맨 처음에 놓으세요.');
     const plan=connectionPlan(card,p),extra=plan.converter?1:0;
@@ -338,7 +339,13 @@
       added.forEach((node,i)=>{node.position=WCSpatial.findFreePosition({x:canvasPoint.x+i*320,y:canvasPoint.y},occupied,node);occupied.push(node);});
     }
     list.splice(Math.min(p.index,list.length),0,...added);selected=n.id;target=null;pendingCanvasPoint=null;
-    if(!edited())return;if($('autoCloseDrawer').checked)closeDrawer('toolDrawer',false);toast(plan.converter?byId[plan.converter].name+'를 함께 연결했습니다. '+byId[card].name+' 설정을 확인하세요.':byId[card].name+' 추가 · 카드 설정에서 내용을 확인하세요.');
+    const fromDrawer=$('toolDrawer').contains(document.activeElement);
+    if(!edited())return;
+    if($('autoCloseDrawer').checked){
+      closeDrawer('toolDrawer',false);
+      if(fromDrawer)(board?.viewport||$('workshop')).focus({preventScroll:true});
+    }
+    toast(plan.converter?byId[plan.converter].name+'를 함께 연결했습니다. '+byId[card].name+' 설정을 확인하세요.':byId[card].name+' 추가 · 카드 설정에서 내용을 확인하세요.');
     if(viewMode==='canvas'&&!canvasPoint)board?.focus([n.id]);
     else if(viewMode==='list')document.querySelector('[data-step="'+n.id+'"]')?.scrollIntoView({block:'nearest'});
   }
@@ -404,13 +411,10 @@
   }
   function ensureBoard() {
     if(board)return;
-    board=new WCSketchbook.Board({container:$('track'),summary:configSummary,primaryAction,art:sprite,onToast:toast,onSelect:select,onRemove:confirmRemoveCard,onDuplicate:duplicateCard,onConnect:connectCard,onAdd:addCard,onOpen:openCard,onMenu:showCardMenu,onDownload:id=>{
-        const item=vault.find(v=>v.nodeId===id&&v.r.runId===currentRun?.runId);
-        if(item&&!running)downloadResult(item.r,item.name);
-      },onEditStart:remember,
+    board=new WCSketchbook.Board({container:$('track'),summary:configSummary,primaryAction,art:sprite,onToast:toast,onSelect:select,onRemove:confirmRemoveCard,onDuplicate:duplicateCard,onConnect:connectCard,onAdd:(...args)=>{finishDrag();return addCard(...args);},onOpen:openCard,onMenu:showCardMenu,onFullscreen:toggleStudioFullscreen,onCameraChange:()=>closeCardMenu(),onEditStart:remember,
       onGeometryStart:()=>{geometryBefore=captureEdit();},
       onGeometryEnd:commit=>{if(commit&&geometryBefore)remember(geometryBefore);geometryBefore=null;},
-      onChange:scheduleSave,onRendered:()=>{renderExecutionCards();updateHistoryButtons();},onUndo:undo,onRedo:redo,onFrameEdit:editFrame,onFitted:()=>{autoFit=false;},onInsert:(position,point)=>{if(running)return;target=position;pendingCanvasPoint=point||null;renderLibrary();openDrawer('tool','cards');$('cardSearch').focus();toast('보관함에서 카드를 선택하세요. 선택한 위치에 놓습니다.');}});
+      onChange:scheduleSave,onRendered:()=>{renderExecutionCards();updateHistoryButtons();syncStudioFullscreen();},onUndo:undo,onRedo:redo,onFrameEdit:editFrame,onFitted:()=>{autoFit=false;},onInsert:(position,point)=>{if(running)return;target=position;pendingCanvasPoint=point||null;renderLibrary();openDrawer('tool','cards');$('cardSearch').focus();toast('보관함에서 카드를 선택하세요. 선택한 위치에 놓습니다.');}});
   }
   function setView(mode) {
     if(viewMode===mode)return;pauseExecutionFollow();viewMode=mode;board?.destroy();board=null;renderTrack();if(mode==='canvas')scheduleSave();
@@ -428,6 +432,17 @@
     if(!initial)remember();
     workId=++workSerial;abortSourceReads();fileRecords.clear();referenceRecords.clear();WCSources.clearCache();steps=WC.cloneNodes(clean.steps);title=clean.name;sampleKey=clean.sample;activeRecipe=null;files=new Map();target=null;selected=steps[0]?.id||null;sketchbook=clean.sketchbook||freshSketchbook();autoFit=!clean.sketchbook;pendingCanvasPoint=null;
     resetRun();closeDialog();renderAll();saveLocal();if(!initial)toast('설계도를 불러왔습니다. 입력 자료와 참조 문서를 선택하세요.');
+  }
+  function replaceWork(action) {
+    if(running)return;
+    const hasSources=files.size||referenceRecords.size||allNodes().some(n=>{
+      const cfg=n.config;
+      return !cfg.demoRecipe&&(cfg.reference||cfg.referenceText||
+        (n.card==='in_keyboard'&&cfg.sourceMode!=='sample'&&cfg.text?.trim()));
+    });
+    if(!hasSources&&!currentRun?.outputSerial)return action();
+    dialog('<h2 id="dialogTitle">현재 작업 바꾸기</h2><p>카드에 입력한 원문과 첨부 자료는 새 작업에 이어지지 않습니다. 이전 실행 결과는 결과함에 남고, 입력은 되돌리기 이력이 남아 있는 동안 복원할 수 있습니다.</p><div class="close-row"><button class="quiet" data-close autofocus>취소</button><button id="replaceWorkBtn" class="primary">작업 바꾸기</button></div>');
+    $('replaceWorkBtn').onclick=()=>{closeDialog();action();};
   }
   function newPipeline() {
     if(running)return;remember();workId=++workSerial;abortSourceReads();fileRecords.clear();referenceRecords.clear();WCSources.clearCache();steps=[];title='새 작업';activeRecipe=null;sampleKey=null;files=new Map();selected=null;target={key:'root',index:0};sketchbook=freshSketchbook();autoFit=false;pendingCanvasPoint=null;
@@ -525,13 +540,9 @@
   function primaryAction(n){
     return inputReadiness(n)?.action||(byId[n.card].cat==='출력'?(n.result?'결과 확인·받기':'출력 설정'):'');
   }
-  async function focusCardSettings(){
+  function focusCardSettings(trigger){
     if(!findNode(selected))return;
-    if(document.fullscreenElement===$('workshop')){
-      try{await document.exitFullscreen();}catch{toast('전체 화면을 종료한 뒤 카드 설정을 여세요.');return;}
-      if(!findNode(selected))return;
-    }
-    openDrawer('workspace','settings');
+    openDrawer('workspace','settings',trigger instanceof HTMLElement?trigger:null);
     $('detailPanel').scrollIntoView?.({block:'nearest'});
     $('cardSettingsHeading')?.focus?.({preventScroll:true});
   }
@@ -655,6 +666,7 @@
     }
   }
   function renderTrack() {
+    closeCardMenu();
     const errors=uiValidation(),bad=new Set(errors.map(e=>e.id));
     $('pipelineTitle').textContent=title;$('stepCount').textContent=allNodes().length+'개 카드 · 최대 64개';
     $('validity').className='validity'+(errors.length?' bad':'');
@@ -673,7 +685,7 @@
     $('runBtn').disabled=running;$('stopBtn').disabled=!running&&!hasPendingSources();
     $('stopBtn').hidden=$('stopBtn').disabled;
     $('openCardSettings').disabled=$('editSelectedBtn').disabled=$('cardMenuBtn').disabled=!findNode(selected);
-    ['newBtn','newMenuBtn','saveBtn','saveMenuBtn','settingsBtn'].forEach(id=>{$(id).disabled=running;});
+    ['newBtn','newMenuBtn','saveBtn','saveMenuBtn','saveDesignBtn','importDesignBtn','settingsBtn'].forEach(id=>{$(id).disabled=running;});
     $('exportWorkBtn').disabled=running||!steps.length;
     $('saveBtn').disabled=$('saveMenuBtn').disabled=running||!steps.length;updateHistoryButtons();refreshInputStudio();
     renderExecutionDisplay();
@@ -1260,14 +1272,18 @@
   function closeDrawer(id,restoreFocus=true) {
     $(id).hidden=true;
     document.querySelectorAll('[aria-controls="'+id+'"][aria-expanded]').forEach(button=>button.setAttribute('aria-expanded','false'));
-    if(restoreFocus&&drawerTrigger?.isConnected)drawerTrigger.focus();
+    if(!restoreFocus)return;
+    const trigger=drawerTrigger?.getClientRects().length?drawerTrigger:$(id==='toolDrawer'?'toolsBtn':'workspaceBtn');
+    trigger.focus({preventScroll:true});
   }
   function openDrawer(side,tab,trigger=null) {
     const tools=side==='tool',id=tools?'toolDrawer':'workspaceDrawer',scope=tools?'tool':'work';
     closeDrawer(tools?'workspaceDrawer':'toolDrawer',false);
     $(id).hidden=false;
     drawerTrigger=trigger||$(tools?'toolsBtn':'workspaceBtn');
-    document.querySelectorAll('[aria-controls="'+id+'"][aria-expanded]').forEach(button=>button.setAttribute('aria-expanded','true'));
+    document.querySelectorAll('[aria-controls="'+id+'"][aria-expanded]').forEach(button=>{
+      button.setAttribute('aria-expanded',String(!button.dataset.libraryTab||button.dataset.libraryTab===tab));
+    });
     document.querySelectorAll('[data-'+scope+'-pane]').forEach(pane=>{pane.hidden=pane.getAttribute('data-'+scope+'-pane')!==tab;});
     document.querySelectorAll('[data-'+scope+'-tab]').forEach(button=>{
       const active=button.getAttribute('data-'+scope+'-tab')===tab;
@@ -1282,44 +1298,171 @@
     if(!running&&byId[node.card].cat==='입력')return showInputStudio(id);
     return focusCardSettings();
   }
-  function showCardMenu(id) {
+  const cardActionDetails={
+    input:['자료 입력','blue','M4 3h12l4 4v14H4z M8 11h8 M8 15h8 M8 7h4'],
+    output:['결과 보기','blue','M2 12s4-6 10-6 10 6 10 6-4 6-10 6S2 12 2 12z M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0'],
+    settings:['설정','neutral','M12 3v3 M12 18v3 M3 12h3 M18 12h3 M6 6l2 2 M16 16l2 2 M6 18l2-2 M16 8l2-2 M18 12a6 6 0 1 1-12 0 6 6 0 1 1 12 0 M14 12a2 2 0 1 1-4 0 2 2 0 1 1 4 0'],
+    duplicate:['복사','blue','M7 7h13v13H7z M16 4H4v12'],
+    before:['앞에 추가','teal','M11 6l-6 6 6 6 M5 12h9 M18 8v8 M14 12h8'],
+    after:['뒤에 추가','teal','M13 6l6 6-6 6 M10 12h9 M6 8v8 M2 12h8'],
+    connect:['다음 연결','teal','M7 12h10 M7 12a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0 M22 12a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0'],
+    disconnect:['연결 취소','neutral','M2 12h6 M16 12h6 M9 9l6 6 M15 9l-6 6'],
+    focus:['확대','neutral','M4 9V4h5 M20 9V4h-5 M4 15v5h5 M20 15v5h-5 M12 9v6 M9 12h6'],
+    download:['다운로드','blue','M12 3v12 M7 10l5 5 5-5 M4 16v4h16v-4'],
+    remove:['삭제','danger','M6 6l12 12 M18 6L6 18'],
+    close:['돌아가기','neutral','M10 6l-6 6 6 6 M4 12h11a5 5 0 0 1 5 5']
+  };
+  function closeCardMenu(restoreFocus=false) {
+    if(!cardActions)return;
+    const {trigger}=cardActions;
+    cardActions=null;
+    $('cardActionMenu').hidden=true;
+    trigger?.setAttribute('aria-expanded','false');
+    if(restoreFocus){
+      if(trigger?.isConnected&&trigger.getClientRects().length)trigger.focus({preventScroll:true});
+      else (board?.viewport||$('workshop')).focus({preventScroll:true});
+    }
+  }
+  function placeCardMenu(menu,anchor,card) {
+    const viewport=board?.viewport.getBoundingClientRect()||$('track').getBoundingClientRect();
+    const margin=8,gap=12;
+    const bounds={left:viewport.left+margin,right:viewport.right-margin,
+      top:viewport.top+margin,bottom:viewport.bottom-margin};
+    const visual=window.visualViewport;
+    const visualLeft=visual?.offsetLeft||0,visualTop=visual?.offsetTop||0;
+    bounds.left=Math.max(bounds.left,visualLeft+margin);
+    bounds.top=Math.max(bounds.top,visualTop+margin);
+    bounds.right=Math.min(bounds.right,visualLeft+(visual?.width||innerWidth)-margin);
+    bounds.bottom=Math.min(bounds.bottom,visualTop+(visual?.height||innerHeight)-margin);
+    menu.style.maxHeight=Math.max(0,bounds.bottom-bounds.top)+'px';
+    menu.style.maxWidth=Math.max(0,bounds.right-bounds.left)+'px';
+    const {width,height}=menu.getBoundingClientRect();
+    const rect=anchor.getBoundingClientRect();
+    const overlap=(x,y,r)=>Math.max(0,Math.min(x+width,r.right)-Math.max(x,r.left))*
+      Math.max(0,Math.min(y+height,r.bottom)-Math.max(y,r.top));
+    const obstacles=[...document.querySelectorAll('.sketchbook-tools,#boardMinimap:not([hidden]),.studio-drawer:not([hidden])')];
+    const otherCards=[...$('track').querySelectorAll('[data-step]')].filter(node=>node!==card);
+    const occupied=otherCards.map(node=>node.getBoundingClientRect());
+    const fixed=obstacles.map(node=>node.getBoundingClientRect());
+    const centerX=rect.left+(rect.width-width)/2,centerY=rect.top+(rect.height-height)/2;
+    const candidates=[[rect.right+gap,centerY],[centerX,rect.bottom+gap],
+      [rect.left-width-gap,centerY],[centerX,rect.top-height-gap]];
+    const best=candidates.map(([x,y])=>{
+      const left=Math.max(bounds.left,Math.min(x,bounds.right-width));
+      const top=Math.max(bounds.top,Math.min(y,bounds.bottom-height));
+      const score=5*overlap(left,top,rect)+3*fixed.reduce((sum,r)=>sum+overlap(left,top,r),0)+
+        occupied.reduce((sum,r)=>sum+overlap(left,top,r),0)+Math.abs(left-x)+Math.abs(top-y);
+      return {left,top,score};
+    }).sort((a,b)=>a.score-b.score)[0];
+    menu.style.left=best.left+'px';
+    menu.style.top=best.top+'px';
+  }
+  function showCardMenu(id,source) {
     const at=locate(id);
     if(!at)return;
-    select(id,false);
+    const wasOpen=cardActions?.id===id;
+    closeCardMenu(wasOpen);
+    if(wasOpen)return;
+    if(selected!==id)select(id,false);
     const card=byId[at.node.card];
-    const actions=[['open',card.cat==='입력'?'자료 입력':card.cat==='출력'?'결과 보기':'상세 설정'],['settings','카드 설정'],['focus','이 카드로 확대']];
-    if(card.cat==='출력'&&at.node.result)actions.push(['download','결과 다운로드']);
+    const node=$('track').querySelector('[data-step="'+CSS.escape(id)+'"]');
+    const visible=node?.getBoundingClientRect(),view=board?.viewport.getBoundingClientRect();
+    const onBoard=visible&&(!view||(visible.right>view.left&&visible.left<view.right&&visible.bottom>view.top&&visible.top<view.bottom));
+    const settingsTrigger=source===$('cardMenuBtn');
+    const trigger=settingsTrigger?source:
+      source?.closest('[data-select]')?node?.querySelector('[data-select]'):
+      node?.querySelector('[data-card-menu]')||node?.querySelector('[data-select]');
+    const anchor=onBoard?node:settingsTrigger?source:board?.viewport||$('track');
+    const actions=['settings'];
+    if(card.cat==='입력'&&!running)actions.unshift('input');
+    if(card.cat==='출력')actions.unshift('output');
     if(!running){
-      if(card.cat!=='입력')actions.push(['duplicate','카드 복제'],['before','앞에 카드 추가']);
-      if(card.cat!=='출력')actions.push(['after','뒤에 카드 추가'],['connect','다음 카드 연결']);
-      if(board?.pending)actions.push(['disconnect','연결 선택 취소']);
-      actions.push(['remove','카드 삭제']);
+      if(card.cat!=='입력')actions.push('duplicate','before');
+      if(card.cat!=='출력')actions.push('after',...(board?['connect']:[]));
+      if(board?.pending)actions.push('disconnect');
     }
-    dialog('<h2 id="dialogTitle">'+esc(card.name)+'</h2><div class="studio-menu">'+actions.map(([action,label])=>'<button data-card-action="'+action+'" class="quiet">'+label+'</button>').join('')+'</div><div class="close-row"><button class="quiet" data-close>닫기</button></div>');
-    $('dialogBody').querySelectorAll('[data-card-action]').forEach(button=>button.onclick=()=>{
-      closeDialog();
-      switch(button.dataset.cardAction){
-        case 'open': return openCard(id);
-        case 'settings': return focusCardSettings();
-        case 'focus': return board?.focus([id]);
-        case 'duplicate': return duplicateCard(id);
-        case 'remove': return confirmRemoveCard(id);
-        case 'connect': {
-          const port=board?.el.querySelector('[data-port-out="'+id+'"]');
-          if(port)board.beginConnection(port);
-          return;
-        }
-        case 'disconnect': return board?.cancelGesture();
-        case 'download': {
-          const item=vault.find(v=>v.nodeId===id&&v.r.runId===currentRun?.runId);
-          if(item)return downloadResult(item.r,item.name);
-          return;
-        }
-        default:
-          target={key:at.key,index:at.index+(button.dataset.cardAction==='after'?1:0)};
-          renderLibrary();openDrawer('tool','cards');$('cardSearch').focus();
+    if(board)actions.push('focus');
+    if(card.cat==='출력'&&vault.some(v=>v.nodeId===id&&v.r.runId===currentRun?.runId))actions.push('download');
+    if(!running)actions.push('remove');
+    actions.push('close');
+    const menu=$('cardActionMenu');
+    menu.innerHTML='<h2 id="cardActionTitle">'+esc(card.name)+'</h2><div class="card-action-grid">'+actions.map(action=>{
+      const [label,tone,path]=cardActionDetails[action];
+      return '<button type="button" data-card-action="'+action+'" class="card-action '+tone+'"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+path+'"/></svg>'+label+'</button>';
+    }).join('')+'</div>';
+    cardActions={id,trigger};
+    trigger?.setAttribute('aria-expanded','true');
+    menu.hidden=false;
+    placeCardMenu(menu,anchor,node);
+    menu.querySelector('button').focus({preventScroll:true});
+  }
+  function executeCardAction(action) {
+    if(!cardActions)return;
+    const {id,trigger}=cardActions;
+    const at=locate(id);
+    closeCardMenu(true);
+    if(!at)return;
+    switch(action){
+      case 'close': return;
+      case 'input':
+      case 'output': return openCard(id);
+      case 'settings': return focusCardSettings(trigger);
+      case 'focus': return board?.focus([id]);
+      case 'download': {
+        const item=vault.find(v=>v.nodeId===id&&v.r.runId===currentRun?.runId);
+        if(item)return downloadResult(item.r,item.name);
+        return;
       }
-    });
+    }
+    if(running)return;
+    switch(action){
+      case 'duplicate': return duplicateCard(id);
+      case 'remove': return confirmRemoveCard(id);
+      case 'disconnect': return board?.cancelGesture();
+      case 'connect': {
+        const port=board?.el.querySelector('[data-port-out="'+CSS.escape(id)+'"]');
+        if(port)board.beginConnection(port);
+        return;
+      }
+      case 'before':
+      case 'after':
+        target={key:at.key,index:at.index+(action==='after'?1:0)};
+        pendingCanvasPoint=null;
+        renderLibrary();openDrawer('tool','cards');$('cardSearch').focus();
+    }
+  }
+
+  function studioFullscreen() {
+    const root=$('studioRoot');
+    return document.fullscreenElement===root||root.classList.contains('studio-focus');
+  }
+  function syncStudioFullscreen() {
+    const expanded=studioFullscreen(),exit=$('exitStudioBtn'),restore=!expanded&&document.activeElement===exit;
+    exit.hidden=!expanded;
+    const button=$('track').querySelector('[data-board-action="fullscreen"]');
+    button?.setAttribute('aria-label',expanded?'전체 화면 종료':'스케치북 전체 화면');
+    button?.setAttribute('aria-pressed',String(expanded));
+    if(restore)(button?.getClientRects().length?button:$('workshop')).focus({preventScroll:true});
+  }
+  async function toggleStudioFullscreen() {
+    if(fullscreenPending)return;
+    fullscreenPending=true;
+    closeCardMenu();
+    const root=$('studioRoot');
+    try{
+      if(document.fullscreenElement===root)await document.exitFullscreen();
+      else if(root.classList.contains('studio-focus'))root.classList.remove('studio-focus');
+      else {
+        try{
+          if(!document.fullscreenEnabled||!root.requestFullscreen)throw new Error('Fullscreen unavailable');
+          await root.requestFullscreen();
+        }catch{
+          root.classList.add('studio-focus');
+          toast('이 브라우저에서는 집중 모드로 작업 공간을 펼칩니다.');
+        }
+      }
+    }catch{toast('전체 화면을 종료할 수 없습니다. 브라우저의 전체 화면 종료 키를 사용하세요.');}
+    finally{fullscreenPending=false;syncStudioFullscreen();board?.resizeCamera();}
   }
 
   function inputCards() {
@@ -1499,7 +1642,7 @@
         state.marker=document.createElement('span');
         state.marker.className='palette-drag-label';
         state.marker.textContent=byId[state.card].name;
-        document.body.append(state.marker);
+        $('studioRoot').append(state.marker);
         $('toolDrawer').classList.add('palette-drag-active');
       }
       if(state.marker)state.marker.style.transform='translate('+event.clientX+'px,'+event.clientY+'px)';
@@ -1545,23 +1688,50 @@
     enablePaletteDrag();
     applyTheme();media.addEventListener?.('change',applyTheme);
     $('themeChoice').onchange=savePreferences;$('autoCloseDrawer').onchange=savePreferences;
-    $('studioVersion').textContent='WorkCraft '+WORKCRAFT_VERSION+' · Presentation Polish';
-    $('toolsBtn').onclick=()=> $('toolDrawer').hidden?openDrawer('tool','cards',$('toolsBtn')):closeDrawer('toolDrawer');
-    $('menuBtn').onclick=()=>openDrawer('tool','menu',$('menuBtn'));
+    $('studioVersion').textContent='WorkCraft '+WORKCRAFT_VERSION+' · Interactive Sketchbook';
+    document.querySelectorAll('[data-library-tab]').forEach(button=>button.onclick=()=>{
+      const tab=button.dataset.libraryTab;
+      if(button.getAttribute('aria-expanded')==='true')return closeDrawer('toolDrawer');
+      openDrawer('tool',tab,button);
+      if(tab==='cards')$('cardSearch').focus({preventScroll:true});
+      else if(tab==='designs')$('savedBtn').focus({preventScroll:true});
+    });
+    $('exitStudioBtn').onclick=toggleStudioFullscreen;
+    document.addEventListener('fullscreenchange',()=>{
+      closeCardMenu();syncStudioFullscreen();board?.resizeCamera();
+    });
+    const actionMenu=$('cardActionMenu');
+    actionMenu.onclick=event=>{
+      const action=event.target.closest('[data-card-action]');
+      if(action)executeCardAction(action.dataset.cardAction);
+    };
+    document.addEventListener('pointerdown',event=>{
+      if(!actionMenu.contains(event.target)&&!event.target.closest('[data-card-menu],#cardMenuBtn'))closeCardMenu();
+    },true);
+    document.addEventListener('focusin',event=>{
+      if(!actionMenu.contains(event.target)&&event.target!==cardActions?.trigger)closeCardMenu();
+    });
+    window.addEventListener('resize',()=>closeCardMenu(true));
+    window.visualViewport?.addEventListener('resize',()=>closeCardMenu(true));
+    $('track').addEventListener('scroll',()=>closeCardMenu(true));
     $('workspaceBtn').onclick=()=> $('workspaceDrawer').hidden?openDrawer('workspace',pendingApproval?'execution':'settings',$('workspaceBtn')):closeDrawer('workspaceDrawer');
     document.querySelectorAll('[data-tool-tab]').forEach(b=>b.onclick=()=>openDrawer('tool',b.dataset.toolTab,drawerTrigger));
     document.querySelectorAll('[data-work-tab]').forEach(b=>b.onclick=()=>openDrawer('workspace',b.dataset.workTab,drawerTrigger));
     document.querySelectorAll('[data-close-drawer]').forEach(b=>b.onclick=()=>closeDrawer(b.dataset.closeDrawer));
     document.addEventListener('keydown',event=>{
-      if(event.key!=='Escape'||document.querySelector('dialog[open]'))return;
-      for(const id of ['toolDrawer','workspaceDrawer'])if(!$(id).hidden){event.preventDefault();closeDrawer(id);}
+      if(event.key!=='Escape'||event.defaultPrevented||document.querySelector('dialog[open]'))return;
+      if(cardActions){event.preventDefault();return closeCardMenu(true);}
+      const drawer=['toolDrawer','workspaceDrawer'].find(id=>!$(id).hidden);
+      if(drawer){event.preventDefault();return closeDrawer(drawer);}
+      if($('studioRoot').classList.contains('studio-focus')){event.preventDefault();toggleStudioFullscreen();}
     });
-    $('newMenuBtn').onclick=()=>{newPipeline();closeDrawer('toolDrawer',false);};
+    $('newMenuBtn').onclick=()=>replaceWork(()=>{newPipeline();closeDrawer('toolDrawer',false);});
     $('saveMenuBtn').onclick=saveDesign;
+    $('saveDesignBtn').onclick=saveDesign;
     $('importDesignBtn').onclick=()=>{if(running)return;$('importPicker').value='';$('importPicker').click();};
-    $('exportDesignsBtn').onclick=showSaved;
+    $('exportDesignsBtn').onclick=()=>download(new Blob([WCDesigns.exportDesigns(steps.length?[currentDesign()]:storage.saved)],{type:'application/json'}),steps.length?'workcraft-design-v4.json':'workcraft-designs-v4.json');
     $('editSelectedBtn').onclick=()=>selected&&openCard(selected);
-    $('cardMenuBtn').onclick=()=>selected&&showCardMenu(selected);
+    $('cardMenuBtn').onclick=e=>selected&&showCardMenu(selected,e.currentTarget);
     $('inputChoices').onclick=e=>{
       const button=e.target.closest('[data-input-card]');
       if(button){selectInputCard(button.dataset.inputCard);$('inputChoices').querySelector('[aria-pressed="true"]')?.focus();}
@@ -1757,7 +1927,7 @@
     dialog('<h2 id="dialogTitle">나의 설계도</h2><p>설계도는 현재 브라우저에 저장됩니다. JSON으로 내보내면 다른 PC에서도 사용할 수 있습니다. 기존 v2/v3 설계도도 가져올 수 있습니다.</p>'+
       (storage.saved.length?storage.saved.map((d,i)=>'<div class="saved-row"><strong>'+esc(d.name)+'</strong><small>'+WCDesigns.sanitizeNodes(d.steps||d.cards).length+'개 최상위 카드</small><button class="quiet" data-load="'+i+'" '+(running?'disabled':'')+'>불러오기</button><button class="quiet danger" data-delete-design="'+i+'">삭제</button></div>').join(''):'<div class="empty">저장된 설계도가 없습니다.</div>')+
       '<div class="close-row"><button class="quiet" id="importDesign" '+(running?'disabled':'')+'>JSON 가져오기</button><button class="quiet" id="exportCurrent" '+(!steps.length?'disabled':'')+'>현재 설계도 내보내기</button><button class="quiet" id="exportDesigns">전체 백업</button><button class="quiet" data-close>닫기</button></div>');
-    $('dialogBody').querySelectorAll('[data-load]').forEach(b=>b.onclick=()=>loadDesign(storage.saved[Number(b.dataset.load)]));
+    $('dialogBody').querySelectorAll('[data-load]').forEach(b=>b.onclick=()=>{const design=storage.saved[Number(b.dataset.load)];if(design)replaceWork(()=>{loadDesign(design);closeDrawer('toolDrawer',false);});});
     $('dialogBody').querySelectorAll('[data-delete-design]').forEach(b=>b.onclick=()=>{storage.saved.splice(Number(b.dataset.deleteDesign),1);saveLocal();showSaved();});
     $('importDesign').onclick=()=>{$('importPicker').value='';$('importPicker').click();};
     $('exportCurrent').onclick=()=>download(new Blob([WCDesigns.exportDesigns([currentDesign()])],{type:'application/json'}),'workcraft-design-v4.json');
@@ -1829,7 +1999,7 @@
     dialog('<h2 id="dialogTitle">WorkCraft 스케치북 안내</h2><h3>자유롭게 펼치기</h3><p>카드를 끌어 원하는 위치에 배치합니다. 휠이나 두 손가락으로 확대·축소하고, 빈 곳 또는 Space + 드래그로 화면을 이동하세요. 카드를 두 번 누르면 입력·결과 또는 상세 설정을 엽니다. 길게 누르거나 ⋯에서 카드 메뉴를 열 수 있습니다. 전체 보기(0), 선택 보기(F), 미니맵으로 위치를 찾습니다.</p><h3>흐름 연결하기</h3><p>출발 카드의 오른쪽 점 → 다음 카드의 왼쪽 점을 누르거나 끌어 연결합니다. 다음 카드를 해당 실행 위치로 옮기며 화면 좌표는 유지됩니다. 분기·반복 내부는 카드 아래의 경로 연결점을 사용하세요. 분기·반복 구조 안에서 실행하며 임의 순환 연결은 허용하지 않습니다. 순서 보기에서는 기존 ＋, ↑, ↓ 방식도 사용할 수 있습니다.</p><h3>영역으로 정리하기</h3><p>Shift + 클릭 또는 Shift + 빈 곳 드래그로 여러 카드를 선택해 함께 이동합니다. 영역 버튼으로 묶고, 제목을 끌면 안에 포함된 카드도 따라갑니다. 영역 이름·색상·크기는 ··· 버튼으로 편집합니다. 하단 영역 이름과 단계 둘러보기로 확대 이동할 수 있습니다. 위치 편집은 되돌리기 또는 Ctrl/Cmd + Z로 복구합니다.</p><h3>실행 준비</h3><ol><li><b>설계도 선택</b> — API 키 없이 쓰려면 “PDF · HWPX 함께 만들기”로 시작하세요.</li><li><b>입력 준비</b> — 입력 카드를 눌러 텍스트를 쓰거나 파일을 넣습니다.</li><li><b>카드 연결</b> — 필요한 위치의 ＋를 누르고 보관함에서 카드를 선택합니다. 각 카드의 ↑ ↓, 복제, 삭제 버튼을 사용하세요.</li><li><b>분기·반복</b> — 분기 경로와 반복 영역 안에 카드를 넣습니다. 조건 분기는 한 경로만, 전체 분기는 모든 경로를 차례로 실행합니다.</li><li><b>LLM 설정</b> — 서버·모델·API 키와 Chat / Responses 방식을 지정합니다.</li><li><b>실행·검토</b> — 모니터에서 결과를 확인하고 결과물 창고에서 내려받습니다.</li></ol><h3>문서 지원</h3><p>입력: 키보드, TXT/MD, CSV, PDF, HWPX, DOCX. 출력: 화면, TXT, CSV, PDF, HWPX. PDF는 텍스트 레이어를 읽으며 스캔 OCR은 포함되지 않습니다. HWPX 출력은 기본 문단형입니다.</p><h3>저장 범위</h3><p>설계도와 연결 설정은 현재 브라우저에 저장합니다. 키보드 원문, 참조 내용, 파일과 결과는 현재 작업 메모리에만 있습니다. API 키 저장은 선택 사항입니다. JSON 내보내기에는 문서와 API 키가 들어가지 않습니다.</p><h3>실행 한도</h3><p>최대 64개 카드, 6단계 중첩, 6개 분기, 반복 20회, 총 200개 실행 동작으로 제한합니다. 한도를 넘는 입력은 임의로 잘라 처리하지 않습니다.</p><p class="help-text">본 제품은 한컴의 HWP 문서 파일(.hwp) 공개 문서를 참고하여 개발하였습니다.</p><div class="close-row"><button class="quiet" data-close>닫기</button></div>');
   }
   // Event handlers delegate to stable containers so the editor remains responsive after updates.
-  $('recipes').onclick=e=>{const b=e.target.closest('[data-recipe]');if(b){loadRecipe(b.dataset.recipe);closeDrawer('toolDrawer',false);}};
+  $('recipes').onclick=e=>{const b=e.target.closest('[data-recipe]');if(b)replaceWork(()=>{loadRecipe(b.dataset.recipe);closeDrawer('toolDrawer',false);});};
   $('filters').onclick=e=>{
     const button=e.target.closest('[data-filter]');
     if(!button)return;
@@ -1903,12 +2073,18 @@
     if(viewMode==='canvas'&&e.target.closest('#track'))return;
     const element=e.target.closest('[data-card],[data-step]');if(!element)return;
     drag=element.dataset.card?{card:element.dataset.card}:{id:element.dataset.step};e.dataTransfer.setData('text/plain',JSON.stringify(drag));e.dataTransfer.effectAllowed=drag.card?'copy':'move';element.classList.add('dragging');
+    if(drag.card)$('toolDrawer').classList.add('palette-drag-active');
+    element.addEventListener('dragend',finishDrag,{once:true});
+  }
+  function finishDrag(){
+    $('toolDrawer').classList.remove('palette-drag-active');
+    drag=null;
+    document.querySelectorAll('.dragging,.dragover').forEach(el=>el.classList.remove('dragging','dragover'));
   }
   $('cardList').addEventListener('dragstart',dragStart);$('track').addEventListener('dragstart',dragStart);
-  document.addEventListener('dragend',()=>{drag=null;document.querySelectorAll('.dragging,.dragover').forEach(x=>x.classList.remove('dragging','dragover'));});
   $('track').addEventListener('dragover',e=>{if(viewMode==='canvas'||!drag||running)return;const container=e.target.closest('[data-lane]');if(!container)return;e.preventDefault();container.classList.add('dragover');});
   $('track').addEventListener('dragleave',e=>e.target.closest('[data-lane]')?.classList.remove('dragover'));
-  $('track').addEventListener('drop',e=>{if(viewMode==='canvas'||!drag||running)return;const container=e.target.closest('[data-lane]');if(!container)return;e.preventDefault();const d=drag;drag=null;const position={key:container.dataset.lane,index:Number(container.dataset.index)};if(d.card)addCard(d.card,position);else moveTo(d.id,position);});
+  $('track').addEventListener('drop',e=>{if(viewMode==='canvas'||!drag||running)return;const container=e.target.closest('[data-lane]');if(!container)return;e.preventDefault();const d=drag;finishDrag();const position={key:container.dataset.lane,index:Number(container.dataset.index)};if(d.card)addCard(d.card,position);else moveTo(d.id,position);});
   $('vaultList').onclick=e=>{
     const dl=e.target.closest('[data-download]'),preview=e.target.closest('[data-preview]'),remove=e.target.closest('[data-delete-result]');
     if(dl){const v=vault.find(v=>v.id===dl.dataset.download);if(v)downloadResult(v.r,v.name);}
@@ -1938,7 +2114,7 @@
   $('track').addEventListener('pointerdown',pauseExecutionFollow,true);
   $('track').addEventListener('wheel',pauseExecutionFollow,{capture:true,passive:true});
   $('track').addEventListener('keydown',pauseExecutionFollow,true);
-  $('runBtn').onclick=execute;$('stopBtn').onclick=stop;$('newBtn').onclick=newPipeline;
+  $('runBtn').onclick=execute;$('stopBtn').onclick=stop;$('newBtn').onclick=()=>replaceWork(newPipeline);
   $('saveBtn').onclick=saveDesign;$('savedBtn').onclick=showSaved;$('settingsBtn').onclick=showSettings;$('helpBtn').onclick=showHelp;$('validity').onclick=showValidation;
   if($('canvasViewBtn'))$('canvasViewBtn').onclick=()=>setView('canvas');if($('listViewBtn'))$('listViewBtn').onclick=()=>setView('list');
   window.addEventListener('beforeunload',()=>{if(persistTimer)saveLocal();releasePreview();releaseSourcePreview();abortSourceReads();WCSources.clearCache();controller?.abort();packageController?.abort();cancelResultDownloads();for(const url of downloadURLs.keys())releaseDownload(url);});

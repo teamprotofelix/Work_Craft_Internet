@@ -14,6 +14,7 @@
   <link rel="stylesheet" href="studio.css">
 </head>
 <body>
+<div id="studioRoot">
 <a class="skip-link" href="#workshop">스케치북으로 건너뛰기</a>
 <header class="topbar studio-header">
   <a class="brand" href="#workshop" aria-label="WorkCraft 스케치북"><img src="assets/icons/icon-48.png" width="40" height="40" alt=""><strong>WorkCraft</strong></a>
@@ -21,15 +22,19 @@
   <div class="studio-commands">
     <button id="newBtn" class="quiet command-extra">＋ 새 작업</button>
     <button id="saveBtn" class="quiet command-extra">설계도 저장</button>
-    <button id="toolsBtn" class="quiet" aria-controls="toolDrawer" aria-expanded="false">＋ 카드</button>
     <button id="workspaceBtn" class="quiet" aria-label="작업 정보" aria-controls="workspaceDrawer" aria-expanded="false"><span aria-hidden="true">☷</span><span class="command-label"> 작업 정보</span></button>
     <button id="runBtn" class="primary">▶ 실행</button>
     <button id="stopBtn" class="secondary" disabled hidden>■ 중단</button>
-    <button id="menuBtn" class="quiet" aria-controls="toolDrawer" aria-expanded="false">메뉴</button>
+    <button id="exitStudioBtn" class="quiet" hidden>전체 화면 종료</button>
+    <button id="menuBtn" class="quiet" data-library-tab="menu" aria-controls="toolDrawer" aria-expanded="false">메뉴</button>
   </div>
 </header>
 <main class="shell">
   <section class="panel workshop" id="workshop" tabindex="-1" aria-label="스케치북">
+    <nav class="sketchbook-tools" aria-label="스케치북 보관함">
+      <button id="toolsBtn" type="button" data-library-tab="cards" aria-label="카드 보관함" aria-controls="toolDrawer" aria-expanded="false"><span class="studio-sprite sprite-library" aria-hidden="true"></span><span>카드</span></button>
+      <button id="designsBtn" type="button" data-library-tab="designs" aria-label="설계도 보관함" aria-controls="toolDrawer" aria-expanded="false"><img src="assets/blueprint.webp" width="34" height="34" alt=""><span>설계도</span></button>
+    </nav>
 <div id="track" class="track" aria-label="파이프라인 스케치북"></div><div class="pipeline-controls"><div class="progress-wrap"><div class="progress-info"><span id="runLabel" aria-live="polite">실행 대기</span><span id="progressText"></span></div><div class="progress" role="progressbar" aria-label="실행 진행률" aria-valuemin="0" aria-valuemax="100"><div id="progressBar"></div></div></div></div>
   </section>
   <aside class="studio-drawer left-drawer" id="toolDrawer" aria-label="업무 도구" hidden>
@@ -37,7 +42,13 @@
       <button data-tool-tab="cards" class="quiet">카드</button><button data-tool-tab="designs" class="quiet">설계도</button><button data-tool-tab="menu" class="quiet">메뉴</button>
     </div><button data-close-drawer="toolDrawer" class="quiet" aria-label="도구 닫기">×</button></header>
     <div data-tool-pane="cards">    <section class="library panel" aria-labelledby="libraryTitle"><div class="sectionline"><h2 id="libraryTitle">카드 보관함</h2><span id="libCount" class="counter"></span></div><label class="sr-only" for="cardSearch">카드 검색</label><input id="cardSearch" type="search" placeholder="번역, PDF, 분기…" autocomplete="off"><div id="filters" class="filters" aria-label="카드 분류"></div><p class="muted small" id="libraryHint">카드를 누르거나 스케치북으로 끌어 놓으세요.</p><div id="cardList" class="card-list"></div></section></div>
-    <div data-tool-pane="designs" hidden>  <section class="recipes" aria-label="추천 설계도"><div class="recipe-heading"><span class="eyebrow">QUICK START</span><h2>설계도에서 시작</h2><button id="savedBtn" class="text-button">나의 설계도 ↗</button></div><div id="recipes" class="recipe-grid"></div></section><button id="importDesignBtn" class="quiet">JSON 가져오기</button><button id="exportDesignsBtn" class="quiet">JSON 내보내기</button></div>
+    <div data-tool-pane="designs" hidden>
+      <section class="recipes" aria-labelledby="designLibraryTitle">
+        <div class="recipe-heading"><h2 id="designLibraryTitle">설계도 보관함</h2><button id="savedBtn" class="text-button">나의 설계도 ↗</button></div>
+        <div class="design-commands"><button id="saveDesignBtn" class="quiet">현재 설계도 저장</button><button id="importDesignBtn" class="quiet">JSON 가져오기</button><button id="exportDesignsBtn" class="quiet">JSON 내보내기</button></div>
+        <div id="recipes" class="recipe-grid"></div>
+      </section>
+    </div>
     <div data-tool-pane="menu" class="studio-menu" hidden>
       <button id="newMenuBtn" class="quiet">새 작업</button>
       <button id="saveMenuBtn" class="quiet">설계도 저장</button>
@@ -57,7 +68,7 @@
     <header class="drawer-head"><div class="tabs" aria-label="작업 정보 보기">
       <button data-work-tab="settings" class="quiet">카드 설정</button><button data-work-tab="execution" class="quiet">실행</button><button data-work-tab="results" class="quiet">결과함</button>
     </div><button data-close-drawer="workspaceDrawer" class="quiet" aria-label="작업 정보 닫기">×</button></header>
-    <div data-work-pane="settings"><section class="panel inspect" id="detailPanel"><div class="sectionline"><div><span class="eyebrow">FINE-TUNE</span><h2 id="cardSettingsHeading" tabindex="-1">카드 설정</h2></div><div class="actions"><span id="selectedBadge" class="counter">—</span><button id="returnToCard" class="quiet" aria-label="선택 카드로 돌아가기">작업대로 ↑</button></div></div><div class="actions"><button id="editSelectedBtn" class="quiet">입력·결과 열기</button><button id="cardMenuBtn" class="quiet">카드 메뉴</button></div><div id="inspector"></div></section></div>
+    <div data-work-pane="settings"><section class="panel inspect" id="detailPanel"><div class="sectionline"><div><span class="eyebrow">FINE-TUNE</span><h2 id="cardSettingsHeading" tabindex="-1">카드 설정</h2></div><div class="actions"><span id="selectedBadge" class="counter">—</span><button id="returnToCard" class="quiet" aria-label="선택 카드로 돌아가기">작업대로 ↑</button></div></div><div class="actions"><button id="editSelectedBtn" class="quiet">입력·결과 열기</button><button id="cardMenuBtn" class="quiet" aria-controls="cardActionMenu" aria-expanded="false">카드 메뉴</button></div><div id="inspector"></div></section></div>
     <div data-work-pane="execution">
 <section class="panel monitor"><div class="sectionline"><div><span class="eyebrow">LIVE OUTPUT</span><h2>실행 모니터</h2></div><div class="tabs"><button class="active" data-view="result">산출물</button><button data-view="log">실행 기록</button></div></div><div id="monitorContent"></div></section>
       <div class="studio-menu">
@@ -68,6 +79,7 @@
   </aside>
   <div id="pwaUpdate" class="pwa-update" hidden><span id="pwaUpdateMessage" role="status"></span><button id="pwaApply" class="primary">업데이트</button><button id="pwaLater" class="quiet">나중에</button></div>
 </main>
+<section id="cardActionMenu" class="card-action-menu" aria-labelledby="cardActionTitle" hidden></section>
 <div id="toast" popover="manual" role="status" aria-live="polite"></div>
 <dialog id="dialog" aria-labelledby="dialogTitle"><div id="dialogBody"></div></dialog>
 <dialog id="inputStudio" class="studio-modal" aria-labelledby="inputStudioTitle">
@@ -81,6 +93,7 @@
   <footer class="studio-modal-foot"><button id="outputZip" class="primary">전체 실행 ZIP</button></footer>
 </dialog>
 <input id="filePicker" type="file" hidden><input id="refPicker" type="file" accept=".txt,.md,.csv,.pdf,.hwpx,.docx" hidden><input id="importPicker" type="file" accept=".json,application/json" hidden>
+</div>
 <script src="version.js"></script><script src="quality.js"></script><script src="data.js"></script><script src="pdf.js"></script><script src="documents.js"></script><script src="sources.js"></script><script src="llm.js"></script><script src="engine.js"></script><script src="spatial.js"></script><script src="designs.js"></script><script src="sketchbook.js"></script><script src="work-packages.js"></script><script src="app.js"></script><script src="pwa.js"></script>
 </body>
 </html>
