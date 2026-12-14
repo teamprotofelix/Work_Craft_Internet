@@ -542,7 +542,7 @@ async function conditionalInputs(browser,origin) {
     await page.locator('#cfg_text').fill('심사품질 분기를 건너뛰는 로컬 업무');
     await page.locator('#continueRun').click();
     await page.locator('#outputStudio').waitFor();
-    assert.match(await page.locator('#outputChoices').textContent(),/로컬 전용/);
+    assert.match(await page.locator('.delivery-details').textContent(),/로컬 전용/);
     assert.equal(sent.length,0);
     await context.setOffline(false);
 
@@ -554,7 +554,7 @@ async function conditionalInputs(browser,origin) {
     assert.match(await page.locator('#inputChoices').textContent(),/경로 진입 시 확인/);
     await page.locator('#continueRun').click();
     await page.locator('#outputStudio').waitFor();
-    assert.match(await page.locator('#outputChoices').textContent(),/로컬 전용/);
+    assert.match(await page.locator('.delivery-details').textContent(),/로컬 전용/);
     assert.equal(sent.length,0);
     await page.locator('#closeOutputStudio').click();
 
@@ -578,7 +578,7 @@ async function conditionalInputs(browser,origin) {
     await page.locator('#cfg_text').fill('로컬 업무');
     await page.locator('#continueRun').click();
     await page.locator('#outputStudio').waitFor();
-    assert.match(await page.locator('#outputChoices').textContent(),/로컬 전용/);
+    assert.match(await page.locator('.delivery-details').textContent(),/로컬 전용/);
     await page.locator('#closeOutputStudio').click();
 
     await open(plan('compare','all'));
@@ -627,6 +627,81 @@ async function conditionalInputs(browser,origin) {
   }
 }
 
+async function deliveryStudio(browser,origin) {
+  const context=await browser.newContext({serviceWorkers:'block',permissions:['clipboard-read','clipboard-write']});
+  try{
+    const page=await context.newPage();
+    page.setDefaultTimeout(9000);
+    const short='11월 업무 개선 회의\n\n기획팀은 30일까지 새 양식 초안을 작성합니다.\n운영팀은 다음 회의에서 적용 범위를 제안합니다.';
+    const long='# 회의 결과\n'+('검토할 자료를 정리합니다.\n'.repeat(1100))+'마지막 문단';
+    for(const [width,height,type,text,theme] of [
+      [1440,900,'screen',short,'light'],[360,800,'screen',long,'dark'],
+      [390,844,'pdf',short,'light'],[800,600,'hwpx',short,'dark'],
+      [360,800,'txt',long,'light'],[1280,800,'pdf',short,'light']
+    ]){
+      const screen=type==='screen';
+      const plan={name:'업무 개선 회의',steps:['in_keyboard',...(['pdf','hwpx'].includes(type)?['txt_'+type]:[]),'out_'+type]};
+      await page.setViewportSize({width,height});
+      await page.addInitScript(({plan,theme,width,type})=>{
+        if(location.search!=='?'+type+width)return;
+        localStorage.setItem('workcraft.pipeline.v3',JSON.stringify({last:plan}));
+        localStorage.setItem('workcraft.studio.v1',JSON.stringify({theme}));
+      },{plan,theme,width,type});
+      await page.goto(origin+'/?'+type+width);
+      await page.locator('#runBtn').click();
+      await page.locator('#cfg_text').fill(text);
+      await page.locator('#continueRun').click();
+      await page.locator('#outputStudio').waitFor();
+      const main=page.locator('.delivery-primary');
+      assert.equal(await main.getAttribute('id'),screen?'copyOutput':'downloadStep');
+      assert(await main.evaluate(b=>b===document.activeElement&&b.getBoundingClientRect().top>=0&&
+        b.getBoundingClientRect().bottom<=document.querySelector('#outputViewer').getBoundingClientRect().bottom));
+      assert(await page.locator('#outputViewer').evaluate(v=>v.scrollWidth<=v.clientWidth+1));
+      assert.equal(await page.locator('#outputViewer .run-origin').isVisible(),false);
+      assert.equal(await page.locator('html').getAttribute('data-studio-theme'),theme);
+      assert.doesNotMatch(await page.locator('#outputViewer').innerText(),/run-[a-z0-9]+-/);
+      if(process.env.WORKCRAFT_CAPTURES)await page.locator('#outputStudio').screenshot({path:join(process.env.WORKCRAFT_CAPTURES,type+width+'.png')});
+      if(screen){
+        assert(await page.locator('#outputViewer .preview-text').first().evaluate(p=>parseFloat(getComputedStyle(p).fontSize)>=18));
+        assert.equal(await page.locator('#outputViewer .preview-text').textContent(),text);
+        await page.keyboard.press('Enter');
+        await page.waitForFunction(()=>document.querySelector('#outputFeedback').textContent.includes('복사했어요'));
+        assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),text);
+      }else{
+        const event=page.waitForEvent('download');
+        await page.keyboard.press('Enter');
+        const file=await event;
+        assert(file.suggestedFilename().endsWith('.'+type));
+        const bytes=await readFile(await file.path());
+        if(type==='txt')assert.equal(bytes.toString(),text);
+        else assert(bytes.toString('ascii',0,2)===(type==='pdf'?'%P':'PK'));
+      }
+      await page.locator('.delivery-details > summary').press('Enter');
+      assert(await page.locator('#outputViewer .run-origin').isVisible());
+      await page.keyboard.press('Escape');
+      await page.locator('#outputStudio').waitFor({state:'hidden'});
+    }
+    await page.addInitScript(()=>{
+      localStorage.setItem('workcraft.pipeline.v3',JSON.stringify({last:{name:'표 전달',steps:['in_csv','out_csv']}}));
+    });
+    await page.goto(origin+'/?csv');
+    await page.locator('#runBtn').click();
+    const csv='팀,건수\n기획,3\n운영,8';
+    const chooser=page.waitForEvent('filechooser');
+    await page.locator('#chooseFile').click();
+    await (await chooser).setFiles({name:'result.csv',mimeType:'text/csv',buffer:Buffer.from(csv)});
+    await page.locator('#continueRun').click();
+    await page.locator('.studio-table').waitFor();
+    assert.equal(await page.locator('.studio-table tr').count(),3);
+    const event=page.waitForEvent('download');
+    await page.locator('#downloadStep').click();
+    const csvFile=await event;
+    assert(csvFile.suggestedFilename().endsWith('.csv'));
+    assert.equal((await readFile(await csvFile.path())).toString(),csv);
+    console.log('Result Studio: reading, copy, TXT/PDF/HWPX/CSV delivery, focus, details and mobile layouts passed.');
+  }finally{await context.close();}
+}
+
 async function main() {
   llmContract();
   const temporary=await mkdtemp(join(tmpdir(),'workcraft-release-'));
@@ -645,6 +720,7 @@ async function main() {
   });
   const browser=await chromium.launch({executablePath:process.env.WORKCRAFT_CHROMIUM,args:['--no-sandbox']});
   try{
+    await deliveryStudio(browser,service.origin);
     await conditionalInputs(browser,service.origin);
     await presentationControls(browser,service.origin);
     await interactiveStudio(browser,service.origin);
@@ -693,6 +769,9 @@ async function main() {
     assert.match(pdf.suggestedFilename(),/\.pdf$/);
     const bytes=await readFile(await pdf.path());
     assert.equal(bytes.subarray(0,5).toString(),'%PDF-');
+    await page.locator('#outputChoices').selectOption({index:1});
+    assert.equal(await page.locator('.delivery-name b').textContent(),'HWPX');
+    assert.equal(await page.locator('#outputViewer').evaluate(el=>el.scrollTop),0);
     await page.locator('#outputZip').click();
     const zipEvent=page.waitForEvent('download');
     await page.locator('#confirmZipBtn').click();

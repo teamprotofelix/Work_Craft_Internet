@@ -1,3 +1,23 @@
+# WorkCraft v4.3.3 결과 스튜디오 검증
+
+기준은 main `44eeabe`입니다. 로컬 HTTP 서버와 Chromium 158에서 합성 자료를 사용했습니다.
+
+`WORKCRAFT_CHROMIUM=/tmp/chromium node scripts/test-touch-studio.cjs`
+
+| 대상 | 확인 내용 |
+| --- | --- |
+| 화면 결과 | 1440×900 라이트, 360×800 다크에서 짧은 문서와 1,100행 이상의 문서를 확인했습니다. 18px 이상 본문과 클립보드 내용을 원문과 대조했습니다. |
+| 파일 결과 | 390×844 및 1280×800 PDF, 800×600 다크 HWPX, 360×800 TXT에서 첫 화면 버튼과 가로 넘침을 검사했습니다. PDF 및 HWPX는 파일 서명, TXT 및 CSV는 다운로드 내용, CSV는 표 행 수도 검사했습니다. |
+| 조작 | 초기 포커스, Enter 복사·다운로드, 상세 정보 열기, Esc 닫기, PDF에서 HWPX로 전환, 전체 실행 ZIP을 확인했습니다. |
+| 회귀 | 네이티브 전체 화면과 집중 모드, 실행 중 제한, 터치, 오프라인 PDF, 서비스워커 업데이트, 모의 LLM을 사용한 기본 설계도 15종을 확인했습니다. |
+| 캐시 | `4.3.3-5602c91b860a39e1`의 259개 파일을 SHA-256으로 대조했습니다. |
+
+[PC 화면 결과](docs/result-studio/screen1440.png) · [모바일 화면 결과](docs/result-studio/screen360.png) · [모바일 PDF](docs/result-studio/pdf390.png) · [태블릿 HWPX](docs/result-studio/hwpx800.png)
+
+실기기, 스크린리더 음성 출력, 운영체제 공유 시트, 외부 LLM과의 실통신은 검증하지 않았습니다. 본문 미리보기 한도는 기존 40,000자입니다.
+
+---
+
 # WorkCraft v4.3.2 자체 검증
 
 기준은 WorkCraft Internet `main` 커밋 `b95987747f7d18b57aeb265f9c40e2e566c01c91a11bbeb13e7c9011c7dbe183`입니다. 로컬 HTTP 서버와 헤드리스 Chromium 158을 사용했습니다.
