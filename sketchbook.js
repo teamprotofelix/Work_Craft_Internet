@@ -7,7 +7,7 @@
   const statusNames = {idle:'대기',running:'실행 중',done:'완료',waiting:'검토 대기',skipped:'건너뜀',error:'실패',partial:'부분 결과',stopped:'중단'};
   class Board {
     constructor(options) {
-      this.el=options.container;this.callbacks=options;this.mode='select';this.selectedIds=new Set();this.pending=null;this.gesture=null;this.space=false;this.touches=new Map();this.tourIndex=-1;this.listeners=[];this.cameraTarget=null;this.minimapPreference=null;this.lastSize=null;this.resizePending=false;this.cancelledClicks=new Map();this.lastPointerUp=null;
+      this.el=options.container;this.callbacks=options;this.mode='select';this.selectedIds=new Set();this.pending=null;this.gesture=null;this.space=false;this.touches=new Map();this.tourIndex=-1;this.listeners=[];this.cameraTarget=null;this.minimapPreference=null;this.lastSize=null;this.resizePending=false;this.cancelledClicks=new Map();this.lastPointerUp=null;this.cameraFrame=0;
       this.mount();
     }
     listen(el,type,handler,options) {el.addEventListener(type,handler,options);this.listeners.push(()=>el.removeEventListener(type,handler,options));}
@@ -17,7 +17,7 @@
         '<div class="board-tool-group"><button data-board-action="add-frame" title="선택한 카드를 둘러싼 작업 영역 만들기">▣ 영역</button><button data-board-action="arrange" title="실행 순서에 따라 카드를 다시 정렬">☷ 자동 배치</button><button data-board-action="snap" aria-pressed="true" title="20 단위 격자에 맞추기">⌗ 격자</button></div>'+
         '<button data-board-action="fullscreen" class="board-expand" title="스케치북을 화면 전체로 보기" aria-label="스케치북 전체 화면">⤢</button></div>'+
         '<div class="board-control-rail" role="group" aria-label="화면 보기 도구">'+
-        '<div class="board-dock"><button data-board-action="zoom-out" aria-label="축소">−</button><button data-board-action="reset-zoom" id="boardZoom" title="100% 배율로 보기">100%</button><button data-board-action="zoom-in" aria-label="확대">＋</button><span class="dock-divider"></span><button data-board-action="fit" title="전체 흐름 맞춤 · 0">전체 보기</button><button data-board-action="focus" title="선택 카드로 이동 · F">선택 보기</button></div>'+
+        '<button data-board-action="toggle-dock" class="board-minimap-toggle" aria-controls="boardDock" aria-expanded="true">도크</button><div class="board-dock" id="boardDock"><button data-board-action="zoom-out" aria-label="축소">−</button><button data-board-action="reset-zoom" id="boardZoom" title="100% 배율로 보기">100%</button><button data-board-action="zoom-in" aria-label="확대">＋</button><span class="dock-divider"></span><button data-board-action="fit" title="전체 흐름 맞춤 · 0">전체 보기</button><button data-board-action="focus" title="선택 카드로 이동 · F">선택 보기</button><button id="undoBtn" data-board-action="undo" aria-label="되돌리기">↶</button><button id="redoBtn" data-board-action="redo" aria-label="다시 실행">↷</button></div>'+
         '<button data-board-action="toggle-minimap" class="board-minimap-toggle" aria-controls="boardMinimap" aria-expanded="false">미니맵 펼치기</button>'+
         '<button class="board-minimap" id="boardMinimap" hidden title="미니맵에서 이동할 위치를 누르세요" aria-label="미니맵 · 전체 흐름 중앙으로 이동"><span>OVERVIEW</span><svg viewBox="0 0 172 96" aria-hidden="true"></svg></button>'+
         '</div><div class="board-status"><span class="board-status-hint">연결점을 눌러 카드의 흐름을 연결하세요.</span><div class="board-connection-banner" hidden>연결할 카드의 왼쪽 점을 누르세요 · Esc 취소</div></div>'+
@@ -46,7 +46,12 @@
       this.listen(root,'blur',()=>{this.space=false;this.cancelGesture();});
       this.listen(this.el,'dragover',e=>{if(this.model?.running)return;const types=Array.from(e.dataTransfer?.types||[]);if(types.includes('text/plain')){e.preventDefault();e.dataTransfer.dropEffect='copy';}});
       this.listen(this.el,'drop',e=>this.drop(e));
-      this.listen(this.viewport,'dblclick',e=>{if(Date.now()<(this.ignoreDoubleUntil||0)){e.preventDefault();return;}const node=e.target.closest('[data-step]');if(node&&!e.target.closest('.node-port,.lane-port,.sketch-node-actions')){e.preventDefault();this.focus([node.dataset.step]);return;}if(e.target.closest('.board-frame,button'))return;e.preventDefault();this.callbacks.onInsert?.(null,this.worldPoint(e));});
+      this.listen(this.viewport,'dblclick',e=>{if(Date.now()<(this.ignoreDoubleUntil||0)){e.preventDefault();return;}const node=e.target.closest('[data-step]');if(node&&!e.target.closest('.node-port,.lane-port,.sketch-node-actions')){e.preventDefault();this.select(node.dataset.step);this.callbacks.onOpen?.(node.dataset.step);return;}if(e.target.closest('.board-frame,button'))return;e.preventDefault();this.callbacks.onInsert?.(null,this.worldPoint(e));});
+      this.listen(this.viewport,'contextmenu',e=>{
+        const card=e.target.closest('[data-step]');
+        if(!card||e.pointerType==='touch'||Date.now()<(this.ignoreDoubleUntil||0))return;
+        e.preventDefault();this.callbacks.onMenu?.(card.dataset.step);
+      });
       this.listen(root.document,'fullscreenchange',()=>{this.el.querySelector('[data-board-action="fullscreen"]').setAttribute('aria-label',document.fullscreenElement?'전체 화면 종료':'스케치북 전체 화면');if(this.model)this.resizeCamera();});
       if(root.ResizeObserver){this.observer=new root.ResizeObserver(()=>{if(this.model)this.resizeCamera();});this.observer.observe(this.viewport);}
     }
@@ -80,6 +85,7 @@
         const c=root.WC.byId[n.card],invalid=this.model.bad?.has(n.id),state=invalid?'확인 필요':statusNames[n.status||'idle'];
         const summary=esc(this.callbacks.summary(n));
         const primaryAction=this.callbacks.primaryAction?.(n);
+        const openLabel=c.cat==='입력'?'자료 입력':c.cat==='출력'?'결과 보기':'카드 설정';
         const mode=esc(c.domain==='quality'?'심사품질 · '+c.processing:c.processing);
         const type=esc(root.WC.format[c.input])+' → '+esc(root.WC.format[c.output]);
         const ports=n.branches?n.branches.map((b,j)=>'<button class="lane-port" data-lane-connect="'+esc('branch:'+n.id+':'+b.id)+'" data-index="0" '+disabled+' title="'+esc(b.name)+' 첫 카드 연결"><span class="lane-port-label">'+esc(n.config.mode==='condition'?(j===0?'참':'거짓'):b.name)+'</span> <span class="lane-port-arrow" aria-hidden="true">↗</span></button>').join(''):n.children?'<button class="lane-port" data-lane-connect="'+esc('loop:'+n.id)+'" data-index="0" '+disabled+' title="반복 내부 첫 카드 연결"><span class="lane-port-label">반복 내부</span> <span class="lane-port-arrow" aria-hidden="true">↗</span></button>':'';
@@ -91,7 +97,8 @@
           (primaryAction?'<span class="wc-primary-action">'+esc(primaryAction)+'</span>':'')+
           '<span class="node-description" title="'+summary+'">'+summary+'</span>'+
           '<span class="format"><span class="wc-mode">'+mode+'</span><span class="wc-type">'+type+'</span></span></button>'+
-          '<div class="sketch-node-actions"><button data-duplicate="'+esc(n.id)+'" title="카드 복제" aria-label="'+esc(c.name)+' 복제" '+disabled+'>⧉</button><button data-remove="'+esc(n.id)+'" title="카드 삭제" aria-label="'+esc(c.name)+' 삭제" '+disabled+'>×</button></div>'+
+          '<div class="sketch-node-actions"><button data-card-open="'+esc(n.id)+'" aria-label="'+esc(c.name)+' '+openLabel+'" title="'+openLabel+'">'+(c.cat==='입력'?'▤':c.cat==='출력'?'↗':'⚙')+'</button>'+
+          (c.cat==='출력'&&n.result?'<button data-result-download="'+esc(n.id)+'" title="결과 다운로드" aria-label="'+esc(c.name)+' 다운로드" '+disabled+'>↓</button>':'<button data-card-menu="'+esc(n.id)+'" title="카드 메뉴" aria-label="'+esc(c.name)+' 카드 조작 메뉴">⋯</button>')+'</div>'+
           (c.cat!=='출력'?'<button class="node-port port-out" data-port-out="'+esc(n.id)+'" data-lane="'+esc(lane)+'" data-index="'+(index+1)+'" aria-label="'+esc(c.name)+' 출력 연결점" title="다음 카드를 연결 · 클릭 또는 드래그" '+disabled+'></button>':'')+
           (ports?'<div class="sketch-lane-ports" style="--lane-port-top:'+S.LANE_PORT_TOP+'px;--lane-port-height:'+S.LANE_PORT_HEIGHT+'px;--lane-port-gap:'+S.LANE_PORT_GAP+'px;--lane-port-columns:'+S.LANE_PORT_COLUMNS+'">'+ports+'</div>':'')+'</article>';
       }).join('');
@@ -162,8 +169,13 @@
       this.world.classList.toggle('camera-animate',animate&&!root.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
       this.world.style.transform='translate('+c.x+'px,'+c.y+'px) scale('+c.zoom+')';
       const grid=20*Math.pow(5,Math.max(0,Math.ceil(Math.log(12/(20*c.zoom))/Math.log(5))));
+      this.viewport.style.setProperty('--port-hit',Math.max(9,Math.min(33,24/c.zoom-8))+'px');
       this.viewport.style.backgroundSize=(grid*c.zoom)+'px '+(grid*c.zoom)+'px';this.viewport.style.backgroundPosition=c.x+'px '+c.y+'px';
       this.viewport.classList.toggle('zoom-overview',c.zoom<.7);this.el.querySelector('#boardZoom').textContent=(c.zoom<.01?(c.zoom*100).toFixed(1):Math.round(c.zoom*100))+'%';this.renderMap();
+    }
+    queueCamera() {
+      if(this.cameraFrame)return;
+      this.cameraFrame=root.requestAnimationFrame(()=>{this.cameraFrame=0;this.applyCamera();});
     }
     setCamera(camera,animate=false,target=null){this.cameraTarget=target;this.resizePending=false;this.lastSize=this.size();this.state.camera=camera;this.applyCamera(animate);this.callbacks.onChange?.();}
     zoom(factor,point){const size=this.size();this.setCamera(S.zoomAt(this.state.camera,point||{x:size.width/2,y:size.height/2},this.state.camera.zoom*factor));}
@@ -211,6 +223,8 @@
       // from other canceled gestures still need protection against a late click.
       for(const [id,guard] of this.cancelledClicks||[])if(id===e.pointerId||guard.ended)this.cancelledClicks.delete(id);
       this.lastPointerUp=null;this.suppressClick=false;
+      if(e.pointerType==='touch'&&this.gesture?.pointerType==='pen'&&this.viewport.contains(e.target))
+        this.cancelledClicks.set(e.pointerId,{ended:false});
     }
     trackPointerEnd(e) {
       const guard=this.cancelledClicks?.get(e.pointerId);
@@ -238,9 +252,17 @@
       if(b.dataset.boardInsert){this.callbacks.onInsert?.({key:b.dataset.boardInsert,index:Number(b.dataset.index)});return;}
       if(b.dataset.frameFocus){this.focusFrame(b.dataset.frameFocus);return;}
       if(b.dataset.frameEdit){if(!this.model.running)this.callbacks.onFrameEdit?.(b.dataset.frameEdit);return;}
+      if(b.dataset.cardMenu){this.callbacks.onMenu?.(b.dataset.cardMenu);return;}
+      if(b.dataset.resultDownload){this.callbacks.onDownload?.(b.dataset.resultDownload);return;}
+      if(b.dataset.cardOpen){
+        const id=b.dataset.cardOpen;
+        this.select(id);
+        this.callbacks.onOpen?.(id);
+        return;
+      }
       if(b.dataset.remove){this.callbacks.onRemove?.(b.dataset.remove);return;}
       if(b.dataset.duplicate){this.callbacks.onDuplicate?.(b.dataset.duplicate);return;}
-      if(b.dataset.select){if(this.pending){this.completeConnection(b.dataset.select);return;}this.select(b.dataset.select,{extend:e.shiftKey,openSettings:true});return;}
+      if(b.dataset.select){if(this.pending){this.completeConnection(b.dataset.select);return;}this.select(b.dataset.select,{extend:e.shiftKey,openSettings:false});return;}
       if(b.classList.contains('board-minimap')){
         if(!e.detail){this.fit();return;}
         const r=b.querySelector('svg').getBoundingClientRect(),size=this.size(),p={x:((e.clientX-r.left)*172/(r.width||172)-this.map.ox)/this.map.scale,y:((e.clientY-r.top)*96/(r.height||96)-this.map.oy)/this.map.scale};
@@ -259,6 +281,12 @@
     }
     action(action) {
       if(['select','pan'].includes(action)){this.mode=action;for(const a of ['select','pan']){const el=this.el.querySelector('[data-board-action="'+a+'"]');el.classList.toggle('active',a===action);el.setAttribute('aria-pressed',String(a===action));}this.viewport.classList.toggle('is-pan-mode',action==='pan');return;}
+      if(action==='undo'||action==='redo')return (action==='undo'?this.callbacks.onUndo:this.callbacks.onRedo)?.();
+      if(action==='toggle-dock'){
+        const dock=this.el.querySelector('#boardDock');dock.hidden=!dock.hidden;
+        this.el.querySelector('[data-board-action="toggle-dock"]').setAttribute('aria-expanded',String(!dock.hidden));
+        return;
+      }
       if(action==='toggle-minimap'){
         this.minimapPreference=this.el.querySelector('#boardMinimap').hidden;this.resizeCamera();return;
       }
@@ -296,6 +324,8 @@
     }
     pointerDown(e) {
       if(e.button!==0&&e.button!==1)return;
+      if(e.pointerType==='touch'&&this.gesture?.pointerType==='pen')return;
+      if(e.pointerType==='pen'&&this.gesture?.pointerType==='touch')this.cancelGesture();
       // Only a second touch may replace an active gesture with a pinch.
       if(this.gesture&&(e.pointerType!=='touch'||this.touches.size!==1))return;
       if(e.pointerType==='touch'&&this.touches.size>=2)return;
@@ -305,7 +335,7 @@
         if(this.touches.size===2){
           this.finishGesture({cancel:true,refit:false,keepTouches:true});
           const pts=[...this.touches.values()],center={x:(pts[0].x+pts[1].x)/2,y:(pts[0].y+pts[1].y)/2};
-          this.gesture={type:'pinch',distance:Math.hypot(pts[1].x-pts[0].x,pts[1].y-pts[0].y),world:S.screenToWorld(center,this.state.camera),zoom:this.state.camera.zoom};for(const id of this.touches.keys()){try{this.viewport.setPointerCapture?.(id);}catch{}}e.preventDefault();return;
+          this.gesture={type:'pinch',pointerType:'touch',distance:Math.hypot(pts[1].x-pts[0].x,pts[1].y-pts[0].y),world:S.screenToWorld(center,this.state.camera),zoom:this.state.camera.zoom};for(const id of this.touches.keys()){try{this.viewport.setPointerCapture?.(id);}catch{}}e.preventDefault();return;
         }
       }
       const button=e.target.closest('button'),node=e.target.closest('[data-step]'),frame=e.target.closest('[data-frame-id]'),point=this.point(e);
@@ -326,6 +356,16 @@
         else return;
       }else if(e.shiftKey&&!this.model.running){this.gesture={type:'marquee',pointer:e.pointerId,start:point,changed:false};}
       else return;
+      this.gesture.pointerType=e.pointerType;
+      if(this.gesture.type==='nodes'&&e.pointerType!=='mouse'){
+        const gesture=this.gesture;
+        gesture.hold=setTimeout(()=>{
+          if(this.gesture!==gesture||gesture.changed)return;
+          this.finishGesture({cancel:true});
+          this.ignoreDoubleUntil=Date.now()+350;
+          this.callbacks.onMenu?.(gesture.id);
+        },500);
+      }
       this.viewport.setPointerCapture?.(e.pointerId);if(this.gesture.type!=='connect')e.preventDefault();
     }
     pointerMove(e) {
@@ -334,14 +374,14 @@
       if(g?.type==='pinch'){
         const pts=[...this.touches.values()];if(pts.length<2)return;
         const center={x:(pts[0].x+pts[1].x)/2,y:(pts[0].y+pts[1].y)/2},zoom=clamp(g.zoom*Math.hypot(pts[1].x-pts[0].x,pts[1].y-pts[0].y)/Math.max(1,g.distance),S.MIN_ZOOM,S.MAX_ZOOM);
-        this.cameraTarget=null;this.resizePending=false;this.state.camera={x:center.x-g.world.x*zoom,y:center.y-g.world.y*zoom,zoom};this.applyCamera();g.changed=true;e.preventDefault();return;
+        this.cameraTarget=null;this.resizePending=false;this.state.camera={x:center.x-g.world.x*zoom,y:center.y-g.world.y*zoom,zoom};this.queueCamera();g.changed=true;e.preventDefault();return;
       }
       if(!g){if(this.pending)this.previewWire(point);return;}
       if(g.pointer!==e.pointerId)return;
       const dx=point.x-g.start.x,dy=point.y-g.start.y;
-      if(!g.changed&&Math.hypot(dx,dy)<4)return;
-      if(!g.changed){if(['nodes','frame','resize'].includes(g.type))this.callbacks.onEditStart?.();g.changed=true;}
-      if(g.type==='pan'){this.cameraTarget=null;this.resizePending=false;this.state.camera={...g.camera,x:g.camera.x+dx,y:g.camera.y+dy};this.applyCamera();}
+      if(!g.changed&&Math.hypot(dx,dy)<(g.pointerType==='touch'?8:4))return;
+      if(!g.changed){clearTimeout(g.hold);if(['nodes','frame','resize'].includes(g.type))this.callbacks.onGeometryStart?.();g.changed=true;}
+      if(g.type==='pan'){this.cameraTarget=null;this.resizePending=false;this.state.camera={...g.camera,x:g.camera.x+dx,y:g.camera.y+dy};this.queueCamera();}
       if(g.type==='connect'){if(!g.connectionStarted){this.beginConnection(g.button,true);g.connectionStarted=true;}this.previewWire(point);}
       if(['nodes','frame','resize'].includes(g.type)){
         const snap=v=>this.state.snap?Math.round(v/20)*20:v,wx=dx/this.state.camera.zoom,wy=dy/this.state.camera.zoom;
@@ -372,14 +412,14 @@
       this.finishGesture({event:e,cancel});
     }
     // Detach first, resolve model/selection, refresh geometry, persist, then refit.
-    // Cancel keeps already-applied geometry (undo remains available) but drops
-    // transient connection/marquee/selection state. Model replacement renders in
+    // Cancel restores the geometry before the gesture. Model replacement renders in
     // update(), never against a superseded model here.
     finishGesture({event=null,cancel=false,refit=true,replacingModel=false,keepTouches=false}={}){
       const g=this.gesture,ids=new Set(this.touches.keys());
       if(g?.pointer!=null)ids.add(g.pointer);
       if(event?.pointerId!=null)ids.add(event.pointerId);
       this.gesture=null;
+      clearTimeout(g?.hold);
       if(!keepTouches)this.touches.clear();
       this.viewport.classList.remove('is-panning');this.el.querySelector('.board-marquee').hidden=true;
       if(cancel){
@@ -396,6 +436,20 @@
       }
       if(!keepTouches)for(const id of ids){try{if(this.viewport.hasPointerCapture?.(id))this.viewport.releasePointerCapture(id);}catch{}}
       const geometry=g&&['nodes','frame','resize'].includes(g.type);
+      if(geometry&&g.changed){
+        const changed=g.origins?.some(o=>o.node.position.x!==o.x||o.node.position.y!==o.y)||
+          (g.frame&&['x','y','width','height'].some(key=>g.frame[key]!==g.original[key]));
+        if(cancel){
+          for(const origin of g.origins||[])origin.node.position={x:origin.x,y:origin.y};
+          if(g.frame)Object.assign(g.frame,g.original);
+        }
+        this.callbacks.onGeometryEnd?.(!cancel&&!!changed);
+      }
+      if(g?.type==='pinch'){
+        this.lastTap=null;
+        this.ignoreDoubleUntil=Date.now()+350;
+        for(const id of ids)this.cancelledClicks.set(id,{ended:event?.pointerId===id});
+      }
       try{
         if(!g)return;
         if(cancel&&g.type==='nodes'&&g.beforeSelection)this.selectedIds=g.beforeSelection;
@@ -423,8 +477,12 @@
         }else if(!cancel){
           if(g.type==='nodes'){
             const now=Date.now(),double=!g.extend&&this.lastTap?.id===g.id&&now-this.lastTap.time<500;
-            this.selectedIds=g.beforeSelection;this.suppressClick=true;this.select(g.id,{extend:g.extend,openSettings:true});this.lastTap={id:g.id,time:now};
-            if(double){this.ignoreDoubleUntil=now+300;this.focus([g.id]);this.lastTap=null;}
+            this.selectedIds=g.beforeSelection;this.suppressClick=true;this.select(g.id,{extend:g.extend});
+            this.lastTap={id:g.id,time:now};
+            if(double){this.ignoreDoubleUntil=now+350;this.lastTap=null;this.callbacks.onOpen?.(g.id);}
+          }
+          if(g.type==='pan'&&this.mode==='select'){
+            this.selectedIds.clear();this.pending=null;this.lastTap=null;this.callbacks.onSelect?.(null,false);
           }
           if(g.type==='connect'){this.suppressClick=true;this.beginConnection(g.button);}
           if(g.type==='frame'){this.suppressClick=true;this.focusFrame(g.frame.id);}
@@ -445,7 +503,14 @@
       if(e.target.closest('input,textarea,select,[contenteditable="true"]'))return;
       if(e.key==='Escape'){this.cancelGesture();return;}
       if(e.code==='Space'&&e.target===this.viewport){this.space=true;this.viewport.classList.add('is-panning');e.preventDefault();return;}
-      if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();this.callbacks.onUndo?.();return;}
+      if((e.ctrlKey||e.metaKey)&&['z','y'].includes(e.key.toLowerCase())){
+        e.preventDefault();
+        (e.shiftKey||e.key.toLowerCase()==='y'?this.callbacks.onRedo:this.callbacks.onUndo)?.();
+        return;
+      }
+      if((e.shiftKey&&e.key==='F10'||e.key==='ContextMenu')&&this.selectedIds.size===1){
+        e.preventDefault();this.callbacks.onMenu?.([...this.selectedIds][0]);return;
+      }
       if(e.ctrlKey||e.metaKey||e.altKey)return;
       if(e.target.closest('button')&&[' ','Enter'].includes(e.key))return;
       const key=e.key.toLowerCase();
@@ -466,7 +531,7 @@
       e.preventDefault();e.stopPropagation();const target=e.target.closest('[data-board-insert]'),p=this.worldPoint(e);
       this.callbacks.onAdd?.(data.card,target?{key:target.dataset.boardInsert,index:Number(target.dataset.index)}:null,{x:p.x-S.NODE_WIDTH/2,y:p.y-S.NODE_HEIGHT/2});
     }
-    destroy(){this.cancelGesture(false);this.cancelledClicks.clear();this.lastPointerUp=null;this.resizePending=false;this.listeners.forEach(fn=>fn());this.observer?.disconnect();this.el.innerHTML='';}
+    destroy(){root.cancelAnimationFrame(this.cameraFrame);this.cancelGesture(false);this.cancelledClicks.clear();this.lastPointerUp=null;this.resizePending=false;this.listeners.forEach(fn=>fn());this.observer?.disconnect();this.el.innerHTML='';}
   }
   root.WCSketchbook={Board};
 })(typeof window!=='undefined'?window:globalThis);

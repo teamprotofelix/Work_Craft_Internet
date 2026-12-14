@@ -188,7 +188,7 @@ const copyPayload=p=>p?{...p,warnings:Array.isArray(p.warnings)?p.warnings.slice
  ...(p.coverage?{coverage:JSON.parse(JSON.stringify(p.coverage))}:{}),
  ...(p.usage&&typeof p.usage==='object'?{usage:{...p.usage}}:{}),
  ...(p.redactions&&typeof p.redactions==='object'?{redactions:{...p.redactions}}:{})}:null;
-function cardConfigErrors(card,cfg){
+function cardConfigErrors(card,cfg,{allowMissingSources=false}={}){
  const errors=[];
  if(byId[card]?.llm&&cfg.maxTokens!==undefined&&cfg.maxTokens!==''){
   if(!['number','string'].includes(typeof cfg.maxTokens)||!Number.isSafeInteger(Number(cfg.maxTokens))||Number(cfg.maxTokens)<16||Number(cfg.maxTokens)>1000000)errors.push('카드의 최대 출력 토큰은 16~1,000,000 사이의 정수로 입력하세요.');
@@ -204,8 +204,8 @@ function cardConfigErrors(card,cfg){
    const date=cfg[key];if(date===undefined||date==='')continue;
    if(typeof date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(date)||date.startsWith('0000')||!Number.isFinite(Date.parse(date+'T00:00:00.000Z'))||new Date(date+'T00:00:00.000Z').toISOString().slice(0,10)!==date)errors.push('판본 기준일은 실제 날짜를 YYYY-MM-DD 형식으로 입력하거나 비워 두세요.');
   }
-  if(typeof cfg.referenceText!=='string'||!cfg.referenceText.trim())errors.push('자료 묶기에 보조 문서 원문을 입력하거나 파일로 불러오세요.');
-  else if(cfg.referenceText.length>LIMITS.text)errors.push('보조 문서 원문은 최대 1,000,000자입니다.');
+  if(!allowMissingSources&&(typeof cfg.referenceText!=='string'||!cfg.referenceText.trim()))errors.push('자료 묶기에 보조 문서 원문을 입력하거나 파일로 불러오세요.');
+  else if(typeof cfg.referenceText==='string'&&cfg.referenceText.length>LIMITS.text)errors.push('보조 문서 원문은 최대 1,000,000자입니다.');
  }
  return errors;
 }
@@ -225,7 +225,7 @@ function flatten(nodes){
  }
  walk(nodes,0);return out;
 }
-function validate(nodes){
+function validate(nodes,options={}){
  const errors=[],ids=new Set(),seen=new Set();let total=0;
  const err=(n,i,msg)=>errors.push({id:n?.id??null,i,msg});
  function walk(list,input,depth,parent){
@@ -244,7 +244,7 @@ function validate(nodes){
    const c=byId[n.card];
    if(n.config!==undefined&&(!n.config||typeof n.config!=='object'||Array.isArray(n.config))){err(n,i,'카드 설정 형식이 올바르지 않습니다.');continue;}
    const cfg=config(n);
-   for(const msg of cardConfigErrors(n.card,cfg))err(n,i,msg);
+   for(const msg of cardConfigErrors(n.card,cfg,options))err(n,i,msg);
    if(terminal)err(n,i,'출력 카드 뒤에는 같은 경로의 카드를 연결할 수 없습니다. 분기 카드를 사용하세요.');
    if(c.input==='any'?['none','end'].includes(prev):c.input!==prev)err(n,i,`${WC.format[prev]||prev} → ${c.name}: ${WC.format[c.input]||c.input} 입력이 필요합니다.`);
    if(c.cat==='입력'&&(depth>0||i!==0))err(n,i,'입력 카드는 전체 흐름의 맨 처음에 놓으세요.');

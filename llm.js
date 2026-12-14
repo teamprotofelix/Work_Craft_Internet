@@ -10,7 +10,7 @@
 })(typeof window !== 'undefined' ? window : globalThis, function (root) {
   'use strict';
 
-  const DEFAULTS = Object.freeze({
+  const INSTITUTION = Object.freeze({
     baseUrl: 'https://llm.moip.go.kr/api/v1',
     model: 'gpt-oss-120b',
     apiKey: '',
@@ -21,7 +21,15 @@
     temperature: '',
     timeoutSeconds: 180,
     transport: 'direct',
-    rememberKey: false
+    rememberKey: false,
+    directConsent: false
+  });
+  const DEFAULTS = Object.freeze({
+    ...INSTITUTION,
+    baseUrl:'https://api.openai.com/v1',
+    model:'gpt-6-luna',
+    apiMode:'responses',
+    tokenParam:'max_completion_tokens'
   });
   const modes = new Set(['chat', 'responses']);
   const tokenParams = new Set(['max_tokens', 'max_completion_tokens', 'auto']);
@@ -97,7 +105,12 @@
       if (!Number.isFinite(settings.temperature) || settings.temperature < 0 || settings.temperature > 2) throw fail('Temperature는 비워두거나 0~2 사이의 수를 입력하세요.', 'TEMPERATURE');
       if (settings.reasoningEffort && settings.reasoningEffort !== 'none') throw fail('추론 수준을 설정할 때는 Temperature를 비워두세요. 해당 조합을 지원하지 않는 모델이 있습니다.', 'TEMPERATURE');
     }
+    if (/^gpt-6-luna(?:$|-)/i.test(settings.model)) {
+      if (settings.maxTokens > 128000) throw fail('GPT-6 Luna의 최대 출력 한도는 128,000 토큰입니다.', 'MAX_TOKENS');
+      if (settings.temperature !== '' && settings.reasoningEffort !== 'none') throw fail('GPT-6 Luna에서 Temperature를 쓰려면 추론 수준을 none으로 지정하세요.', 'TEMPERATURE');
+    }
     settings.rememberKey = settings.rememberKey === true;
+    settings.directConsent = settings.directConsent === true;
     return settings;
   }
 
@@ -233,8 +246,14 @@
     return fail(`HTTP ${status} · ${text}${detail}`, 'HTTP_' + status);
   }
 
+  function needsDirectConsent(settings) {
+    return settings.transport==='direct' && new URL(settings.baseUrl).hostname==='api.openai.com' && !settings.directConsent;
+  }
+
   async function request(settings, options = {}) {
     const s = normalizeSettings(settings);
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) throw fail('오프라인에서는 LLM에 연결할 수 없습니다.', 'OFFLINE');
+    if (needsDirectConsent(s)) throw fail('설정에서 OpenAI 직접 연결을 먼저 허용하세요.', 'DIRECT_CONSENT');
     const built = buildRequest(s, options);
     if (options.signal?.aborted) throw fail('사용자가 LLM 요청을 중단했습니다.', 'ABORTED');
     const controller = new AbortController();
@@ -332,5 +351,5 @@
     return { system: commonSystem, user };
   }
 
-  return { DEFAULTS, RESPONSE_LIMIT, MAX_TIMEOUT_SECONDS, readResponseText, normalizeSettings, endpoint, buildRequest, request, parseResponse, prompts, getPrompt };
+  return { DEFAULTS, INSTITUTION, needsDirectConsent, RESPONSE_LIMIT, MAX_TIMEOUT_SECONDS, readResponseText, normalizeSettings, endpoint, buildRequest, request, parseResponse, prompts, getPrompt };
 });

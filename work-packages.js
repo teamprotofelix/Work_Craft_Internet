@@ -3,7 +3,7 @@
   'use strict';
   const WC = root.WC || require('./data.js');
   const json = value => JSON.stringify(value, null, 2);
-  const version = '4.1.2';
+  const version = root.WORKCRAFT_VERSION || require('./version.js');
   const states = new Set(['preparing', 'running', 'waiting-review', 'completed', 'partial', 'failed', 'cancelled', 'skipped', 'started', 'approved', 'rejected']);
   const errorCodes = new Set(['RESPONSE_LIMIT', 'RESULT_LIMIT', 'INPUT_LIMIT', 'LOCAL_INPUT_LIMIT', 'TIMEOUT', 'ABORTED', 'REVIEW_REJECTED', 'NETWORK', 'LOCAL_TRANSPORT', 'RESPONSE_FORMAT', 'INCOMPLETE_LLM', 'INCOMPLETE_REVIEW', 'PDF_LIMIT', 'PDF_TIMEOUT', 'PDF_ENV', 'PDF_INVALID', 'PDF_NO_TEXT', 'PDF_RANGE', 'TEXT_ENCODING']);
   const safeCode = code => errorCodes.has(code) || /^HTTP_[45]\d\d$/.test(String(code)) ? code : 'WORKFLOW_ERROR';

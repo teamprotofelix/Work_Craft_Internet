@@ -16,8 +16,14 @@
   const storage = {saved:[],count:0,allowNet:false};
   let settings = {...WCLLM.DEFAULTS};
   try {
-    settings = WCLLM.normalizeSettings(readJSON(SETTINGS_KEY)||{});
-    if (settings.rememberKey) settings.apiKey = localStorage.getItem(KEY_KEY)||'';
+    const stored = readJSON(SETTINGS_KEY);
+    settings = WCLLM.normalizeSettings(stored ? {...WCLLM.INSTITUTION, ...stored} : {});
+    if (stored && settings.rememberKey) {
+      const rawKey = localStorage.getItem(KEY_KEY) || '';
+      const savedKey = readJSON(KEY_KEY);
+      settings.apiKey = savedKey?.baseUrl === settings.baseUrl ? savedKey.key :
+        stored.credentialFormat === 2 ? '' : rawKey;
+    }
     else localStorage.removeItem(KEY_KEY);
   } catch { settings = {...WCLLM.DEFAULTS}; }
   let steps=[], title='새 작업', selected=null, target=null, filter='전체', compatibleOnly=false, activeRecipe=null, sampleKey=null;
@@ -27,10 +33,14 @@
   const RUN_LIMIT=30, RESULT_LIMIT=200, RESULT_BYTES=96*MIB, SOURCE_BYTES=64*MIB, DRAFT_BYTES=24*MIB;
   const downloadURLs=new Map(),resultDownloads=new Map();
   let workId=0,workSerial=0,packageController=null;
+  let redoStack=[],inputFlow=null,outputFlow=null,drawerTrigger=null,geometryBefore=null;
+  const referenceCards=new Set(['txt_bundle','llm_compare','compare','llm_review']);
+  const isReferenceCard=n=>byId[n.card].cat==='심사품질'||referenceCards.has(n.card);
+  const referenceRequired=n=>['txt_bundle','llm_compare','compare'].includes(n.card);
   const runNames={preparing:'실행 준비',running:'실행 중','waiting-review':'검토 대기',completed:'실행 완료',partial:'부분 결과',failed:'실행 실패',cancelled:'실행 중단'};
   let runRecords=[],currentRun=null,executionClock=null;
   const executionNames={started:'실행 중','waiting-review':'검토 대기',completed:'완료',partial:'부분 결과',failed:'실패',cancelled:'중단',skipped:'건너뜀'};
-  let files=new Map(), fileRecords=new Map(), referenceRecords=new Map(), referenceLoads=new Map(), sourceEpoch=0, sourcePreviewURL=null, pdfReadiness=null, fileTarget=null, referenceTarget=null, drag=null, undoStack=[], serial=0, toastTimer, persistTimer, previewURL=null, testController=null;
+  let files=new Map(), fileRecords=new Map(), referenceRecords=new Map(), referenceLoads=new Map(), sourceEpoch=0, sourcePreviewURL=null, pdfViewerController=null, pdfReadiness=null, fileTarget=null, referenceTarget=null, drag=null, undoStack=[], serial=0, toastTimer, persistTimer, previewURL=null, testController=null;
   const allNodes = () => WCEngine.flatten(steps);
   const findNode = id => allNodes().find(n=>n.id===id);
   const hasQuality = () => WC.hasQualitySources(steps);
@@ -166,24 +176,30 @@
     WCPDF.readiness({allowNet:storage.allowNet}).then(result=>{if(pdfReadiness?.key!==key)return;pdfReadiness={...result,key};if($('pdfReadiness'))$('pdfReadiness').textContent=result.message;}).catch(error=>{if(pdfReadiness?.key!==key)return;pdfReadiness={key,ready:false,message:error.message};if($('pdfReadiness'))$('pdfReadiness').textContent=error.message;});
   }
   function toast(message) {
-    $('toast').textContent=message; $('toast').classList.add('show');
-    clearTimeout(toastTimer); toastTimer=setTimeout(()=>$('toast').classList.remove('show'),4500);
+    const node=$('toast');
+    node.textContent=message;
+    if(node.showPopover&&!node.matches(':popover-open'))node.showPopover();
+    node.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer=setTimeout(()=>{node.classList.remove('show');node.hidePopover?.();},4500);
   }
   function saveLocal() {
-    clearTimeout(persistTimer);
+    clearTimeout(persistTimer);persistTimer=null;
     try {
       localStorage.setItem(STATE_KEY,JSON.stringify({saved:storage.saved.map(WCDesigns.sanitizeDesign),count:storage.count,allowNet:storage.allowNet,
         last:WCDesigns.sanitizeDesign(currentDesign())}));
-    } catch { toast('브라우저 저장이 어렵습니다. 나의 설계도에서 JSON으로 내보내세요.'); }
+      $('saveState').textContent='설계도 자동 저장됨';
+      return true;
+    } catch { $('saveState').textContent='저장 실패';toast('브라우저 저장이 어렵습니다. 나의 설계도에서 JSON으로 내보내세요.');return false; }
   }
-  function scheduleSave() {clearTimeout(persistTimer);persistTimer=setTimeout(saveLocal,250);}
+  function scheduleSave() {$('saveState').textContent='저장 중';clearTimeout(persistTimer);persistTimer=setTimeout(saveLocal,250);}
   function saveSettings(next) {
     settings=WCLLM.normalizeSettings(next);
     const publicSettings={...settings,apiKey:''};
     try {
-      localStorage.setItem(SETTINGS_KEY,JSON.stringify(publicSettings));
-      if(settings.rememberKey && settings.apiKey) localStorage.setItem(KEY_KEY,settings.apiKey);
-      else localStorage.removeItem(KEY_KEY);
+      localStorage.removeItem(KEY_KEY);
+      localStorage.setItem(SETTINGS_KEY,JSON.stringify({...publicSettings,credentialFormat:2}));
+      if(settings.rememberKey && settings.apiKey) localStorage.setItem(KEY_KEY,JSON.stringify({baseUrl:settings.baseUrl,key:settings.apiKey}));
     } catch {toast('설정은 현재 창에 적용했습니다. 브라우저에 저장하지 못했습니다.');}
     renderHeader();renderPrivacy();
   }
@@ -210,15 +226,19 @@
       add(r.data,0);
       for(const text of [r.data.text,...(r.data.pages||[]).map(page=>page.text),...(r.data.segments||[]).map(part=>part.text)])add(text,2*(text?.length||0));
     }
-    for(const state of [{steps,fileRecords,referenceRecords},...(includeUndo?undoStack:[])]){
+    for(const state of [{steps,fileRecords,referenceRecords},...(includeUndo?[...undoStack,...redoStack]:[])]){
       for(const map of [state.fileRecords,state.referenceRecords])for(const item of map.values())record(item);
       for(const node of WCEngine.flatten(state.steps))for(const value of Object.values(node.config))if(typeof value==='string')add(value,2*value.length);
     }
     return size;
   }
   function trimUndo() {
-    while(undoStack.length&&(undoStack.length>15||sourceBytes(true)>SOURCE_BYTES))undoStack.shift();
-    $('undoBtn').disabled=running||!undoStack.length;
+    while(undoStack.length+redoStack.length>15||sourceBytes(true)>SOURCE_BYTES){
+      if(redoStack.length)redoStack.shift();
+      else if(undoStack.length)undoStack.shift();
+      else break;
+    }
+    updateHistoryButtons();
   }
   function canAttach(file,id,reference=false) {
     if(file.size>15*MIB){toast('입력 파일은 최대 15 MiB입니다. 파일을 나누어 선택하세요.');return false;}
@@ -228,15 +248,31 @@
     if(sourceBytes()+file.size-replacing>SOURCE_BYTES){toast('현재 원문·첨부 보관 한도(64 MiB)를 초과합니다. 자료를 정리하거나 파일을 나누어 선택하세요.');return false;}
     return true;
   }
-  function remember() {
-    undoStack.push({steps:snapshotNodes(steps),title,selected,sampleKey,activeRecipe,workId,files:new Map(files),fileRecords:snapshotSourceRecords(fileRecords),referenceRecords:snapshotSourceRecords(referenceRecords),sketchbook:WC.sanitizeSketchbook(sketchbook)});
+  function captureEdit() {
+    return {steps:snapshotNodes(steps),title,selected,sampleKey,activeRecipe,workId,files:new Map(files),
+      fileRecords:snapshotSourceRecords(fileRecords),referenceRecords:snapshotSourceRecords(referenceRecords),
+      sketchbook:WC.sanitizeSketchbook(sketchbook)};
+  }
+  function updateHistoryButtons() {
+    if($('undoBtn'))$('undoBtn').disabled=running||!undoStack.length;
+    if($('redoBtn'))$('redoBtn').disabled=running||!redoStack.length;
+  }
+  function remember(edit=captureEdit()) {
+    redoStack=[];
+    undoStack.push(edit);
     trimUndo();
   }
-  function undo() {
-    if(running||!undoStack.length)return;
-    abortSourceReads();const old=undoStack.pop();({steps,title,selected,sampleKey,activeRecipe,workId,files,fileRecords,referenceRecords,sketchbook}=old);referenceLoads.clear();target=null;pendingCanvasPoint=null;autoFit=false;
-    resetRun();renderAll();saveLocal();toast('마지막 편집을 되돌렸습니다.');
+  function restoreEdit(from,to,message) {
+    if(running||!from.length)return;
+    const old=from.pop();
+    to.push(captureEdit());
+    abortSourceReads();
+    ({steps,title,selected,sampleKey,activeRecipe,workId,files,fileRecords,referenceRecords,sketchbook}=old);
+    referenceLoads.clear();target=null;pendingCanvasPoint=null;autoFit=false;
+    resetRun();trimUndo();renderAll();saveLocal();toast(message);
   }
+  const undo=()=>restoreEdit(undoStack,redoStack,'마지막 편집을 되돌렸습니다.');
+  const redo=()=>restoreEdit(redoStack,undoStack,'편집을 다시 적용했습니다.');
   function lane(key='root') {
     if(key==='root')return steps;
     const parts=key.split(':');const n=findNode(parts[1]);
@@ -303,9 +339,15 @@
       added.forEach((node,i)=>{node.position=WCSpatial.findFreePosition({x:canvasPoint.x+i*320,y:canvasPoint.y},occupied,node);occupied.push(node);});
     }
     list.splice(Math.min(p.index,list.length),0,...added);selected=n.id;target=null;pendingCanvasPoint=null;
-    if(!edited())return;toast(plan.converter?byId[plan.converter].name+'를 함께 연결했습니다. '+byId[card].name+' 설정을 확인하세요.':byId[card].name+' 추가 · 카드 설정에서 내용을 확인하세요.');
+    if(!edited())return;if($('autoCloseDrawer').checked)closeDrawer('toolDrawer',false);toast(plan.converter?byId[plan.converter].name+'를 함께 연결했습니다. '+byId[card].name+' 설정을 확인하세요.':byId[card].name+' 추가 · 카드 설정에서 내용을 확인하세요.');
     if(viewMode==='canvas'&&!canvasPoint)board?.focus([n.id]);
     else if(viewMode==='list')document.querySelector('[data-step="'+n.id+'"]')?.scrollIntoView({block:'nearest'});
+  }
+  function confirmRemoveCard(id) {
+    const node=findNode(id);
+    if(!node||running)return;
+    dialog('<h2 id="dialogTitle">카드 삭제</h2><p>'+esc(byId[node.card].name)+' 카드와 내부 경로를 삭제할까요?</p><div class="close-row"><button class="quiet" data-close>취소</button><button id="confirmCardDelete" class="primary">카드 삭제</button></div>');
+    $('confirmCardDelete').onclick=()=>{closeDialog();removeCard(id);};
   }
   function removeCard(id) {
     if(running)return;const at=locate(id);if(!at)return;
@@ -363,7 +405,13 @@
   }
   function ensureBoard() {
     if(board)return;
-    board=new WCSketchbook.Board({container:$('track'),summary:configSummary,primaryAction,art:sprite,onToast:toast,onSelect:select,onRemove:removeCard,onDuplicate:duplicateCard,onConnect:connectCard,onAdd:addCard,onEditStart:remember,onChange:scheduleSave,onRendered:renderExecutionCards,onUndo:undo,onFrameEdit:editFrame,onFitted:()=>{autoFit=false;},onInsert:(position,point)=>{if(running)return;target=position;pendingCanvasPoint=point||null;renderLibrary();$('cardSearch').focus();toast('보관함에서 카드를 선택하세요. 선택한 위치에 놓습니다.');}});
+    board=new WCSketchbook.Board({container:$('track'),summary:configSummary,primaryAction,art:sprite,onToast:toast,onSelect:select,onRemove:confirmRemoveCard,onDuplicate:duplicateCard,onConnect:connectCard,onAdd:addCard,onOpen:openCard,onMenu:showCardMenu,onDownload:id=>{
+        const item=vault.find(v=>v.nodeId===id&&v.r.runId===currentRun?.runId);
+        if(item&&!running)downloadResult(item.r,item.name);
+      },onEditStart:remember,
+      onGeometryStart:()=>{geometryBefore=captureEdit();},
+      onGeometryEnd:commit=>{if(commit&&geometryBefore)remember(geometryBefore);geometryBefore=null;},
+      onChange:scheduleSave,onRendered:()=>{renderExecutionCards();updateHistoryButtons();},onUndo:undo,onRedo:redo,onFrameEdit:editFrame,onFitted:()=>{autoFit=false;},onInsert:(position,point)=>{if(running)return;target=position;pendingCanvasPoint=point||null;renderLibrary();openDrawer('tool','cards');$('cardSearch').focus();toast('보관함에서 카드를 선택하세요. 선택한 위치에 놓습니다.');}});
   }
   function setView(mode) {
     if(viewMode===mode)return;pauseExecutionFollow();viewMode=mode;board?.destroy();board=null;renderTrack();if(mode==='canvas')scheduleSave();
@@ -389,7 +437,7 @@
   function select(id,openSettings=false) {
     if(running&&currentRun){currentRun.previewPinned=true;currentRun.previewNodeId=id;pauseExecutionFollow();}
     selected=id;target=null;pendingCanvasPoint=null;view='result';renderLibrary();renderTrack();renderInspector();renderMonitor();
-    if(openSettings&&!running&&id)focusCardSettings();
+    if(openSettings&&id)openCard(id);
   }
   function dialog(body) {
     $('dialogBody').innerHTML=body;if(!$('dialog').open)$('dialog').showModal();
@@ -401,7 +449,7 @@
   function closeDialog(){releaseDialog();if($('dialog').open)$('dialog').close();}
   function renderHeader() {
     const llm=allNodes().some(n=>byId[n.card].llm);
-    $('connectionBadge').textContent=llm?'AI · '+settings.model:'로컬 문서 작업';
+    $('connectionBadge').textContent=llm?(navigator.onLine?'AI · '+settings.model:'AI 연결 오프라인'):'로컬 문서 작업';
     $('heroBot').src='assets/'+(running?'robot-work':runText==='실행 완료'?'robot-happy':'robot-builder')+'.webp';
   }
   function renderRecipes() {
@@ -415,7 +463,7 @@
     $('libCount').textContent=list.length+' / '+cards.length;
     $('cardList').innerHTML=list.length?list.map(c=>{
       const plan=connectionPlan(c.id,context.position);
-      return '<button class="tool" data-card="'+c.id+'" data-cat="'+c.cat+'" data-role="'+esc(c.role)+'" draggable="'+!running+'" '+(running?'disabled':'')+' title="'+esc(c.desc)+'">'+sprite(c)+'<span><strong>'+esc(c.name)+'</strong><small>'+esc(c.desc)+'</small>'+roleBadge(c)+'<em>'+esc(roleMode(c))+' · '+esc(format[c.input])+' → '+esc(format[c.output])+'</em>'+(plan.converter?'<small class="conversion-hint">＋ '+esc(byId[plan.converter].name)+' 자동 연결</small>':'')+'</span><b class="tool-plus" aria-hidden="true">+</b></button>';
+      return '<button class="tool" data-card="'+c.id+'" data-cat="'+c.cat+'" data-role="'+esc(c.role)+'" draggable="'+!running+'" '+(running?'disabled':'')+' title="'+esc(c.desc)+'">'+sprite(c)+'<span><strong>'+esc(c.name)+'</strong><small>'+esc(c.desc)+'</small>'+roleBadge(c)+'<em>'+esc(roleMode(c))+' · '+esc(format[c.input])+' → '+esc(format[c.output])+'</em>'+(plan.converter?'<small class="conversion-hint">＋ '+esc(byId[plan.converter].name)+' 자동 연결</small>':'')+'</span><b class="touch-card-grip" title="카드를 스케치북으로 끌기" aria-hidden="true">⠿</b></button>';
     }).join(''):'<p class="empty">조건에 맞는 카드가 없습니다. 검색어 또는 형식 필터를 바꾸세요.</p>';
     let tools=$('connectionTools');
     if(!tools){tools=document.createElement('div');tools.id='connectionTools';tools.className='connection-tools';$('libraryHint').before(tools);}
@@ -448,6 +496,9 @@
       const input=inputReadiness(n);
       if(input?.issue)issues.push({id:n.id,msg:input.issue,source:true});
       const reference=referenceRecords.get(n.id);
+      if(referenceRequired(n)&&n.card!=='txt_bundle'&&!(n.config.referenceText||n.config.reference||'').trim()){
+        issues.push({id:n.id,msg:byId[n.card].name+' · 비교할 보조 문서를 입력하세요.',source:true});
+      }
       if(reference&&!sourceReady(reference))issues.push({id:n.id,msg:byId[n.card].name+' · 보조자료 '+sourceStateLabel(reference.status)+' — '+(reference.error||'내용 읽기를 완료하세요.'),source:true});
     }
     return issues;
@@ -462,10 +513,12 @@
       try{await document.exitFullscreen();}catch{toast('전체 화면을 종료한 뒤 카드 설정을 여세요.');return;}
       if(!findNode(selected))return;
     }
+    openDrawer('workspace','settings');
     $('detailPanel').scrollIntoView?.({block:'nearest'});
     $('cardSettingsHeading')?.focus?.({preventScroll:true});
   }
   function returnToCard(){
+    closeDrawer('workspaceDrawer',false);
     const card=[...$('track').querySelectorAll('[data-select]')].find(b=>b.dataset.select===selected);
     if(card){card.scrollIntoView?.({block:'nearest'});card.focus?.({preventScroll:true});}
     else $('workshop').focus?.();
@@ -557,6 +610,7 @@
     if(value===null)progress.removeAttribute('aria-valuenow');
     else if(progress.getAttribute('aria-valuenow')!==String(value))progress.setAttribute('aria-valuenow',String(value));
     progress.setAttribute('aria-valuetext',runText+' · '+$('progressText').textContent);
+    if(running&&record)$('progressText').textContent+=' · '+Math.floor((Date.now()-Date.parse(record.startedAt))/1000)+'초';
     $('progressBar').style.width=(value??0)+'%';
     $('progressBar').classList.toggle('nonfinal-progress',!!record&&['partial','failed','cancelled'].includes(record.status));
     $('executionTools').hidden=!record;$('traceFollow').disabled=!running;
@@ -583,7 +637,7 @@
     }
   }
   function renderTrack() {
-    const structural=WCEngine.validate(steps),errors=uiValidation(),bad=new Set(errors.map(e=>e.id));
+    const errors=uiValidation(),bad=new Set(errors.map(e=>e.id));
     $('pipelineTitle').textContent=title;$('stepCount').textContent=allNodes().length+'개 카드 · 최대 64개';
     $('validity').className='validity'+(errors.length?' bad':'');
     $('validity').textContent=errors.length?'⚠ '+errors[0].msg+(errors.length>1?' 외 '+(errors.length-1)+'건':''):'✓ 연결 준비 완료';
@@ -594,11 +648,12 @@
     $('workSourceBudget').textContent='원문·첨부·되돌리기 약 '+(sourceBytes(true)/MIB).toFixed(1)+' / 64 MiB · 한도에 가까우면 오래된 되돌리기부터 정리';
     $('insertHint').textContent=target?'＋ 위치 선택됨 · 보관함에서 추가할 카드를 선택하세요.':viewMode==='canvas'?'카드 위치는 자유롭게 · 실행 순서는 연결선을 따라갑니다. 여러 경로는 분기, 되풀이 작업은 반복 카드로 만드세요.':'＋로 위치를 골라 추가하고, 카드의 ↑ ↓ · ⧉ · ×로 이동·복제·삭제하세요.';
     // Missing-but-not-loading inputs open actionable preflight instead of a failed run.
-    $('runBtn').disabled=running||!!structural.length||sourcesNotReady();$('stopBtn').disabled=!running&&!hasPendingSources();
-    $('openCardSettings').disabled=!findNode(selected);
-    ['newBtn','saveBtn','settingsBtn','undoBtn'].forEach(id=>{$(id).disabled=running;});
+    $('runBtn').disabled=running;$('stopBtn').disabled=!running&&!hasPendingSources();
+    $('stopBtn').hidden=$('stopBtn').disabled;
+    $('openCardSettings').disabled=$('editSelectedBtn').disabled=$('cardMenuBtn').disabled=!findNode(selected);
+    ['newBtn','newMenuBtn','saveBtn','saveMenuBtn','settingsBtn'].forEach(id=>{$(id).disabled=running;});
     $('exportWorkBtn').disabled=running||!steps.length;
-    $('saveBtn').disabled=running||!steps.length;$('undoBtn').disabled=running||!undoStack.length;
+    $('saveBtn').disabled=$('saveMenuBtn').disabled=running||!steps.length;updateHistoryButtons();refreshInputStudio();
     renderExecutionDisplay();
     renderPrivacy();renderSourceSafety();
   }
@@ -616,7 +671,7 @@
     const filename=$('outputResultFilename');
     filename.hidden=!retained;
     filename.textContent=retained?downloadName(exportPayload(retained.r),retained.name):'';
-    $('showCardResult').disabled=!n.result||!!pendingApproval;
+    $('showCardResult').disabled=!vault.some(v=>v.nodeId===n.id&&v.r.runId===currentRun?.runId)||running;
     $('outputResultStatus').textContent=n.result?'':running?'실행 중입니다.':n.outputNeedsRerun?
       '출력 설정을 바꿨습니다. 새 결과를 만들려면 다시 실행하세요.':
       '이 카드에서 확인할 결과가 없습니다. 파이프라인을 실행하세요.';
@@ -631,7 +686,7 @@
     const c=byId[n.card],cfg=n.config||{},quality=c.cat==='심사품질';let extra='';
     if(n.card==='in_keyboard'){
       extra='<p class="input-readiness" id="inputReadinessText" role="status">'+esc(inputReadiness(n).label)+'</p>'+field('입력할 텍스트','text',cfg.text,{textarea:true,rows:9,max:1000000,placeholder:'여기에 직접 입력하거나 문서 내용을 붙여넣으세요.'})+
-        '<div class="field-meta"><span id="inputLength">'+String((cfg.text||'').length).toLocaleString()+'자</span><button class="text-button" id="sampleInput" '+(running?'disabled':'')+'>가상 연습 자료 넣기</button></div><div class="source-kind-tags"><span id="keyboardSourceKind">'+(cfg.sourceMode==='sample'?'가상 연습 자료':'실제 직접 입력')+'</span><span>내 PC에서 처리</span></div><p class="help-text">키보드 입력 내용은 자동 저장하지 않습니다. 새로고침하면 다시 입력해야 합니다.</p>';
+        '<div class="field-meta"><span id="inputLength">'+String((cfg.text||'').length).toLocaleString()+'자</span><button class="text-button" id="pasteInput" '+(running?'disabled':'')+'>붙여넣기</button><button class="text-button" id="sampleInput" '+(running?'disabled':'')+'>가상 연습 자료 넣기</button></div><div class="source-kind-tags"><span id="keyboardSourceKind">'+(cfg.sourceMode==='sample'?'가상 연습 자료':'실제 직접 입력')+'</span><span>내 PC에서 처리</span></div><p class="help-text">키보드 입력 내용은 자동 저장하지 않습니다. 새로고침하면 다시 입력해야 합니다.</p>';
     }else if(c.cat==='입력'){
       const selectedFile=files.get(n.id);
       const readiness=inputReadiness(n),sample=WC.sampleForInput(n,sampleKey);
@@ -658,7 +713,7 @@
         '<p class="help-text">입력 문서와 판본을 구별해 검토합니다. 빠진 자료는 확인 불가로 남기고 가능한 항목은 계속 점검합니다.</p>';
     }
     if(n.card==='txt_bundle')extra+=field('입력 문서 이름','documentLabel',cfg.documentLabel||'기준 문서',{max:200})+field('입력 문서 기준일 (선택)','documentDate',cfg.documentDate,{date:true})+field('보조 문서 이름','referenceLabel',cfg.referenceLabel||'보조 문서',{max:200})+field('보조 문서 기준일 (선택)','referenceDate',cfg.referenceDate,{date:true});
-    if(quality||n.card==='txt_bundle'||['llm_compare','compare','llm_review'].includes(n.card)){
+    if(isReferenceCard(n)){
       const label=quality?(c.referenceLabel||'보조 원문 자료 (선택)'):n.card==='txt_bundle'?'묶을 보조 원문 (필수)':n.card==='llm_review'?'추가 명세서·설명 (선택)':'대조할 참조 문서 (필수)';
       const reference=referenceRecords.get(n.id);
       extra+=field(label,'referenceText',cfg.referenceText,{textarea:true,rows:5,max:1000000,placeholder:c.referenceHint||'참조 문서 내용을 붙여넣거나 파일에서 불러오세요.'})+
@@ -704,20 +759,22 @@
       '<div class="detail-actions"><button class="quiet" data-duplicate="'+n.id+'" '+(running?'disabled':'')+'>⧉ 카드 복제</button><button class="quiet danger" data-remove="'+n.id+'" '+(running?'disabled':'')+'>× 카드 삭제</button></div>';
     bindSourceControls(fileRecords.get(n.id),n.id);bindSourceControls(referenceRecords.get(n.id),n.id,true);
     if($('sampleInput'))$('sampleInput').onclick=()=>chooseSample(n);
+    if($('pasteInput'))$('pasteInput').onclick=async()=>{
+      const editor=$('cfg_text');
+      try{
+        const text=await navigator.clipboard.readText();
+        if(!editor?.isConnected||findNode(selected)!==n)return;
+        editor.focus();
+        const start=editor.selectionStart,end=editor.selectionEnd;
+        if(editor.value.length-end+start+text.length>editor.maxLength)return toast('입력 텍스트는 최대 1,000,000자입니다.');
+        editor.setRangeText(text,start,end,'end');editor.dispatchEvent(new Event('input',{bubbles:true}));
+      }catch{toast('텍스트 영역에서 기기의 붙여넣기 기능을 사용하세요.');}
+    };
     if($('chooseFile'))$('chooseFile').onclick=()=>pickFile(n);
     if($('removeInput'))$('removeInput').onclick=()=>{if(running||findNode(n.id)!==n)return;remember();sourceEpoch++;cancelSourceRecord(fileRecords.get(n.id));fileRecords.delete(n.id);files.delete(n.id);if(fileTarget===n.id)fileTarget=null;n.config.sourceMode='file';delete n.config.sampleKey;resetRun();renderAll();scheduleSave();$('chooseFile')?.focus();toast('첨부를 지웠습니다. 새 파일을 선택하세요.');};
     if(c.cat==='출력'){
       renderOutputResult(n);
-      $('showCardResult').onclick=()=>{
-        if(pendingApproval||!n.result)return;
-        if(running&&currentRun){
-          currentRun.previewNodeId=n.id;
-          currentRun.previewPinned=true;
-        }
-        view='result';renderMonitor();
-        $('monitorContent').scrollIntoView?.({block:'nearest'});
-        $('copyOutput')?.focus?.({preventScroll:true});
-      };
+      $('showCardResult').onclick=()=>openCardOutput(n.id);
     }
     if($('fileDropZone')){
       const box=$('fileDropZone');box.onclick=()=>pickFile(n);box.onkeydown=e=>{if(['Enter',' '].includes(e.key)){e.preventDefault();pickFile(n);}};
@@ -823,12 +880,12 @@
     return downloadResult(r,retained?.name||((record?.fileBase||baseName())+'_'+(r.executionId||r.runId||'preview')+'_'+name+'.'+(suffix[r.type]||'txt')));
   }
   function log(message,level='') {logs.push({time:new Date().toLocaleTimeString('ko-KR',{hour12:false}),message,level});if(logs.length>600)logs.shift();}
-  function releasePreview(){if(previewURL){URL.revokeObjectURL(previewURL);previewURL=null;}}
+  function releasePreview(){pdfViewerController?.abort();pdfViewerController=null;if(previewURL){URL.revokeObjectURL(previewURL);previewURL=null;}}
   function renderMonitor() {
     releasePreview();
-    const approval=pendingApproval,visibleView=approval?'result':view;
+    const approval=pendingApproval,studioItem=outputFlow?.item,visibleView=approval||outputFlow?'result':view;
     document.querySelectorAll('[data-view]').forEach(b=>{b.classList.toggle('active',b.dataset.view===visibleView);b.setAttribute('aria-pressed',String(b.dataset.view===visibleView));});
-    const n=approval?.node||findNode(running&&currentRun?currentRun.previewNodeId:selected),r=approval?.payload||(n?n.result:currentResult);
+    const n=approval?.node||findNode(running&&currentRun?currentRun.previewNodeId:selected),r=outputFlow?studioItem?.r:approval?.payload||(n?n.result:currentResult);
     let html='';
     if(visibleView==='log'&&currentRun?.trace){
       const trace=currentRun.trace;
@@ -841,9 +898,9 @@
       const record=runRecords.find(x=>x.runId===r.runId);
       const payload=exportPayload(r),state=resultState(payload),retained=vault.find(v=>v.r===r);
       const resultTitle=r.diagnosticOnly?'미완료 LLM 응답 진단':
-        (retained?.title||(approval||n?.result?byId[n.card].name:'선택한 산출물'))+(state==='partial'?' · 미완료 결과':'')+' · '+(format[r.type]||r.type);
+        (retained?.title||(!outputFlow&&(approval||n?.result)?byId[n.card].name:'선택한 산출물'))+(state==='partial'?' · 미완료 결과':'')+' · '+(format[r.type]||r.type);
       html='<div class="output-head"><div><strong>'+esc(resultTitle)+'</strong><small>'+esc(r.engine||'문서 입력')+'</small></div><div class="actions"><button class="quiet" id="copyOutput">복사</button><button class="quiet" id="downloadStep">'+(r.diagnosticOnly?'↓ 응답 진단 받기':needsSourcePackage(payload)?'↓ 원본과 추출 안내 ZIP':state!=='completed'?'↓ 미완료 결과 받기':'↓ 파일 받기')+'</button></div></div>'+
-        (retained?'<p class="result-filename">받을 파일: '+esc(downloadName(payload,retained.name))+'</p>':'')+
+        (retained?'<p class="result-filename">받을 파일: '+esc(downloadName(payload,retained.name))+' · '+blobFor(payload).size.toLocaleString()+' bytes</p>':'')+
         (record?'<div class="run-origin">'+esc(record===currentRun?'현재 실행':'이전 실행')+' · '+esc(record.title)+' · '+esc(record.runId)+' · '+esc(runNames[record.status])+(record.model?' · '+esc(record.model):'')+(r.diagnosticOnly&&r.executionId?' · 카드 실행 ID '+esc(r.executionId):'')+'</div>':'')+
         (r.sourceDocuments?.length?'<details class="run-sources" open><summary>자료 출처 '+r.sourceDocuments.length+'건</summary>'+r.sourceDocuments.map(d=>'<p>'+esc(d.displayName||'자료')+' · '+esc(d.sourceKind==='demo'?'가상 연습':d.sourceKind==='user-text'?'실제 직접 입력':'실제 첨부')+' · '+esc(d.engine||'')+'<br>'+esc(d.contentDigest||d.sourceId||'')+'</p>').join('')+'</details>':'')+
         (r.citations?'<details open class="run-sources"><summary>모델 초안 · 인용 검사</summary>'+WCEngine.citationLines(r.citations).map(line=>'<p>'+esc(line)+'</p>').join('')+
@@ -852,7 +909,7 @@
         (r.type==='pdf'&&r.blob?'<button id="previewPDF" class="text-button">PDF 페이지 미리보기 열기</button><div id="pdfFrame"></div>':'')+
         '<pre class="preview-text">'+esc(text.slice(0,40000))+(text.length>40000?'\n\n… 전체 내용은 파일 다운로드로 확인하세요.':'')+'</pre>'+
         (r.usage?'<div class="usage">토큰 사용량: '+esc(Object.entries(r.usage).map(([k,v])=>k+' '+v).join(' · '))+'</div>':'');
-    }else html='<div class="empty"><b>'+(n?esc(byId[n.card].name)+' · 현재 카드의 결과 없음':'아직 선택한 결과가 없습니다.')+'</b>'+
+    }else html='<div class="empty"><b>'+(outputFlow?'이 실행에서 확인할 결과가 없습니다.':n?esc(byId[n.card].name)+' · 현재 카드의 결과 없음':'아직 선택한 결과가 없습니다.')+'</b>'+
       (n?.error?'<p class="warning">'+esc(n.error)+'</p>':'<p>파이프라인 실행 후 카드를 선택하면 각 단계의 결과를 확인할 수 있습니다. 이전 실행은 결과함에서 선택하세요.</p>')+'</div>';
     if(approval)html='<div class="gatebox"><b>결과를 검토하고 계속할까요?</b><p>이 실행에서 승인할 자료가 아래에 표시됩니다.</p><button class="primary" id="approveGate">✓ 승인하고 계속</button><button class="quiet danger" id="rejectGate">중단</button></div>'+html;
     $('monitorContent').innerHTML=html;
@@ -862,9 +919,22 @@
         showSourcePreview(sourceRecordById(entry.sourceId),entry.location);
       };
     });
-    if($('downloadStep'))$('downloadStep').onclick=()=>saveResult(r,r.diagnosticOnly?'응답진단':r.complete===false?'미완료_검토결과':'산출물');
+    if(outputFlow&&r){
+      renderStudioFormat(r);
+      const item=studioItem;
+      const payload=exportPayload(r),filename=artifactName(payload,item.name);
+      if(typeof File==='function'&&navigator.canShare&&!needsSourcePackage(payload)){
+        const file=new File([blobFor(payload)],filename,{type:blobFor(payload).type});
+        if(navigator.canShare({files:[file]})){
+          const share=document.createElement('button');share.type='button';share.className='quiet';share.textContent='공유';
+          share.onclick=()=>navigator.share({files:[file]}).catch(error=>{if(error.name!=='AbortError')toast('파일을 공유하지 못했습니다.');});
+          $('monitorContent').querySelector('.output-head .actions').append(share);
+        }
+      }
+    }
+    if($('downloadStep'))$('downloadStep').onclick=()=>studioItem?downloadResult(r,studioItem.name):saveResult(r,r.diagnosticOnly?'응답진단':r.complete===false?'미완료_검토결과':'산출물');
     if($('copyOutput'))$('copyOutput').onclick=async()=>{try{await navigator.clipboard.writeText(WCEngine.downloadText({...exportPayload(r),type:'text'}));toast('텍스트를 복사했습니다.');}catch{toast('복사 권한이 없습니다. 텍스트를 선택하거나 파일로 내려받으세요.');}};
-    if($('previewPDF'))$('previewPDF').onclick=()=>{previewURL=URL.createObjectURL(new Blob([r.blob],{type:'application/pdf'}));const frame=document.createElement('iframe');frame.title='생성된 PDF 미리보기';frame.src=previewURL;frame.className='pdf-preview';$('pdfFrame').replaceChildren(frame);$('previewPDF').disabled=true;};
+    if($('previewPDF'))$('previewPDF').onclick=()=>{if(outputFlow)return previewOutputPDF(r.blob);previewURL=URL.createObjectURL(new Blob([r.blob],{type:'application/pdf'}));const frame=document.createElement('iframe');frame.title='생성된 PDF 미리보기';frame.src=previewURL;frame.className='pdf-preview';$('pdfFrame').replaceChildren(frame);$('previewPDF').disabled=true;};
     if(approval){
       $('approveGate').onclick=()=>{
         if(pendingApproval!==approval)return;
@@ -894,7 +964,7 @@
   }
   function retainResult(record,r,path,node=null){
     trimResults(record,resultBytes(r));
-    const entry={id:'out_'+(++serial),r,path,name:configuredOutputName(record,r,path,node,++record.outputSerial),title:typeof node?.config?.outputTitle==='string'?node.config.outputTitle.trim().slice(0,160):''};
+    const entry={id:'out_'+(++serial),nodeId:node?.id,r,path,name:configuredOutputName(record,r,path,node,++record.outputSerial),title:typeof node?.config?.outputTitle==='string'?node.config.outputTitle.trim().slice(0,160):''};
     vault.unshift(entry);return entry;
   }
   function deleteResult(id){
@@ -1076,7 +1146,7 @@
       cancelResultDownloads(result=>removed.has(result.runId));
       vault=vault.filter(item=>!removed.has(item.r.runId));
       runRecords=runRecords.filter(run=>run.workId!==workId);
-      clearWorkSources();undoStack=[];workId=++workSerial;
+      clearWorkSources();undoStack=[];redoStack=[];workId=++workSerial;
       for(const node of allNodes()){
         delete node.config.outputFilename;delete node.config.outputTitle;delete node.outputNeedsRerun;
       }
@@ -1153,7 +1223,7 @@
       }
     }
     const approval={snapshot:JSON.stringify(snapshotNodes(steps)),sourceSnapshot:sourceReviewSnapshot(),sampleKey,inputFiles:new Map(files)};
-    dialog('<h2 id="dialogTitle">실제 업무 자료 확인</h2><p>같은 사건의 자료인지, 각 검토에 맞는 판본인지 확인하세요. 문서명·기준일은 입력한 값이며 자동 검증한 정보가 아닙니다.</p><div class="source-review-list">'+rows.map(row=>'<section class="source-review-item"><b>'+esc(row.label)+'</b><p>'+esc(row.detail)+'</p>'+(row.text?'<details><summary>'+esc(row.textLabel||'원문 확인')+' · '+row.text.length.toLocaleString()+'자</summary><pre>'+esc(row.text)+'</pre></details>':'')+'</section>').join('')+'</div><label class="source-acknowledgement"><input id="sourceAcknowledgement" type="checkbox"> 입력·보조자료가 같은 사건의 의도한 판본임을 확인했고, 미제공·미확인 자료를 확인했습니다.</label><div class="close-row"><button class="quiet" data-close>돌아가서 수정</button><button class="primary" id="confirmSourcesBtn" disabled>확인하고 실행</button></div>');
+    dialog('<h2 id="dialogTitle">실제 업무 자료 확인</h2><p>같은 사건의 자료인지, 각 검토에 맞는 판본인지 확인하세요. 문서명·기준일은 입력한 값이며 자동 검증한 정보가 아닙니다.</p>'+(allNodes().some(n=>byId[n.card].llm)?'<p>전송 대상 <code>'+esc(WCLLM.endpoint(settings))+'</code></p>':'')+'<div class="source-review-list">'+rows.map(row=>'<section class="source-review-item"><b>'+esc(row.label)+'</b><p>'+esc(row.detail)+'</p>'+(row.text?'<details><summary>'+esc(row.textLabel||'원문 확인')+' · '+row.text.length.toLocaleString()+'자</summary><pre>'+esc(row.text)+'</pre></details>':'')+'</section>').join('')+'</div><label class="source-acknowledgement"><input id="sourceAcknowledgement" type="checkbox"> 입력·보조자료가 같은 사건의 의도한 판본임을 확인했고, 미제공·미확인 자료를 확인했습니다.</label><div class="close-row"><button class="quiet" data-close>돌아가서 수정</button><button class="primary" id="confirmSourcesBtn" disabled>확인하고 실행</button></div>');
     $('sourceAcknowledgement').onchange=()=>{$('confirmSourcesBtn').disabled=!$('sourceAcknowledgement').checked;};
     $('confirmSourcesBtn').onclick=()=>{
       if(!$('sourceAcknowledgement').checked||running)return;
@@ -1163,11 +1233,365 @@
       closeDialog();runPipeline(approval);
     };
   }
-  function execute() {
-    if(running)return;if(sourcesNotReady())return toast('입력·보조 문서를 읽는 중이거나 확인이 필요합니다. 카드 설정에서 상태를 확인하세요.');
-    if(uiValidation().length)return showValidation();
+  function closeDrawer(id,restoreFocus=true) {
+    $(id).hidden=true;
+    document.querySelectorAll('[aria-controls="'+id+'"][aria-expanded]').forEach(button=>button.setAttribute('aria-expanded','false'));
+    if(restoreFocus&&drawerTrigger?.isConnected)drawerTrigger.focus();
+  }
+  function openDrawer(side,tab,trigger=null) {
+    const tools=side==='tool',id=tools?'toolDrawer':'workspaceDrawer',scope=tools?'tool':'work';
+    closeDrawer(tools?'workspaceDrawer':'toolDrawer',false);
+    $(id).hidden=false;
+    drawerTrigger=trigger||$(tools?'toolsBtn':'workspaceBtn');
+    document.querySelectorAll('[aria-controls="'+id+'"][aria-expanded]').forEach(button=>button.setAttribute('aria-expanded','true'));
+    document.querySelectorAll('[data-'+scope+'-pane]').forEach(pane=>{pane.hidden=pane.getAttribute('data-'+scope+'-pane')!==tab;});
+    document.querySelectorAll('[data-'+scope+'-tab]').forEach(button=>{
+      const active=button.getAttribute('data-'+scope+'-tab')===tab;
+      button.classList.toggle('active',active);
+      button.setAttribute('aria-pressed',String(active));
+    });
+  }
+  function openCard(id) {
+    const node=findNode(id);
+    if(!node)return;
+    if(byId[node.card].cat==='출력')return openCardOutput(id);
+    if(!running&&byId[node.card].cat==='입력')return showInputStudio(id);
+    return focusCardSettings();
+  }
+  function showCardMenu(id) {
+    const at=locate(id);
+    if(!at)return;
+    select(id,false);
+    const card=byId[at.node.card];
+    const actions=[['open',card.cat==='입력'?'자료 입력':card.cat==='출력'?'결과 보기':'상세 설정'],['settings','카드 설정'],['focus','이 카드로 확대']];
+    if(card.cat==='출력'&&at.node.result)actions.push(['download','결과 다운로드']);
+    if(!running){
+      if(card.cat!=='입력')actions.push(['duplicate','카드 복제'],['before','앞에 카드 추가']);
+      if(card.cat!=='출력')actions.push(['after','뒤에 카드 추가'],['connect','다음 카드 연결']);
+      if(board?.pending)actions.push(['disconnect','연결 선택 취소']);
+      actions.push(['remove','카드 삭제']);
+    }
+    dialog('<h2 id="dialogTitle">'+esc(card.name)+'</h2><div class="studio-menu">'+actions.map(([action,label])=>'<button data-card-action="'+action+'" class="quiet">'+label+'</button>').join('')+'</div><div class="close-row"><button class="quiet" data-close>닫기</button></div>');
+    $('dialogBody').querySelectorAll('[data-card-action]').forEach(button=>button.onclick=()=>{
+      closeDialog();
+      switch(button.dataset.cardAction){
+        case 'open': return openCard(id);
+        case 'settings': return focusCardSettings();
+        case 'focus': return board?.focus([id]);
+        case 'duplicate': return duplicateCard(id);
+        case 'remove': return confirmRemoveCard(id);
+        case 'connect': {
+          const port=board?.el.querySelector('[data-port-out="'+id+'"]');
+          if(port)board.beginConnection(port);
+          return;
+        }
+        case 'disconnect': return board?.cancelGesture();
+        case 'download': {
+          const item=vault.find(v=>v.nodeId===id&&v.r.runId===currentRun?.runId);
+          if(item)return downloadResult(item.r,item.name);
+          return;
+        }
+        default:
+          target={key:at.key,index:at.index+(button.dataset.cardAction==='after'?1:0)};
+          renderLibrary();openDrawer('tool','cards');$('cardSearch').focus();
+      }
+    });
+  }
+
+  function inputCards() {
+    return allNodes().filter(n=>byId[n.card].cat==='입력'||isReferenceCard(n));
+  }
+  function refreshInputStudio() {
+    if(!inputFlow)return;
+    const issues=uiValidation();
+    const choices=inputCards();
+    const html=choices.map(n=>{
+      const record=referenceRecords.get(n.id);
+      const status=inputReadiness(n)?.label||(record?sourceStateLabel(record.status):
+        n.config.referenceText?.trim()?'보조자료 준비':referenceRequired(n)?'보조자료 필요 · 필수':'보조자료 미제공');
+      return '<button class="quiet" data-input-card="'+esc(n.id)+'" aria-pressed="'+(n.id===selected)+'">'+esc(byId[n.card].name)+' · '+esc(status)+'</button>';
+    }).join('');
+    if(inputFlow.choiceHTML!==html){
+      inputFlow.choiceHTML=html;
+      $('inputChoices').innerHTML=html;
+    }
+    let destination='로컬 처리';
+    if(allNodes().some(n=>byId[n.card].llm)){
+      destination=navigator.onLine?'전송 대상 '+WCLLM.endpoint(settings):'오프라인 · LLM에 연결하려면 인터넷이 필요합니다.';
+    }
+    $('inputDestination').textContent=issues[0]?.msg||destination;
+    $('stopInputRead').hidden=!hasPendingSources();
+    $('continueRun').hidden=!inputFlow.run;
+    $('continueRun').disabled=!!issues.length||sourcesNotReady();
+  }
+  function selectInputCard(id) {
+    select(id,false);
+    $('inputEditor').scrollIntoView({block:'nearest'});
+  }
+  function showInputStudio(id,run=false) {
+    if(running)return;
+    inputFlow={run,choiceHTML:null};
+    $('inputWorkTitle').textContent=title;
+    $('inputEditor').append($('inspector'));
+    selectInputCard(id);
+    refreshInputStudio();
+    if(!$('inputStudio').open)$('inputStudio').showModal();
+  }
+  function closeInputStudio() {
+    if(!inputFlow)return;
+    inputFlow=null;
+    $('detailPanel').append($('inspector'));
+    if($('inputStudio').open)$('inputStudio').close();
+    renderInspector();
+  }
+  function confirmStudioRun() {
+    if(running||!inputFlow?.run||sourcesNotReady())return;
+    if(uiValidation().length)return refreshInputStudio();
+    const hasLLM=allNodes().some(n=>byId[n.card].llm);
+    if(hasLLM&&!navigator.onLine)return toast('오프라인에서는 LLM 카드를 실행할 수 없습니다.');
+    if(hasLLM&&WCLLM.needsDirectConsent(settings)){
+      closeInputStudio();showSettings();toast('OpenAI 직접 연결 허용 및 API 키를 먼저 설정하세요.');return;
+    }
+    if(hasLLM&&new URL(settings.baseUrl).hostname==='api.openai.com'&&!settings.apiKey){
+      closeInputStudio();showSettings();toast('OpenAI API 키를 입력하세요.');return;
+    }
+    closeInputStudio();
     if(hasQuality()&&!isPractice())return reviewSources();
     return runPipeline();
+  }
+
+  function openCardOutput(id) {
+    if(running||pendingApproval)return focusCardSettings();
+    const node=findNode(id);
+    if(!node)return;
+    const record=runRecords.find(r=>r.runId===currentRun?.runId);
+    showOutputStudio(record,id);
+  }
+  function showOutputStudio(record,nodeId=null,itemId=null) {
+    if(running)return;
+    const entries=vault.filter(item=>item.r.runId===record?.runId&&(!nodeId||item.nodeId===nodeId)).reverse();
+    outputFlow={record,entries,item:null};
+    $('outputWorkTitle').textContent=record?[record.title,runNames[record.status],record.runId].join(' · '):title;
+    $('outputChoices').innerHTML=entries.map(item=>'<button class="quiet" data-output-id="'+esc(item.id)+'">'+esc(item.title||format[item.r.type]||item.r.type)+' · '+esc(item.path)+' · '+esc(item.r.executionId||'')+'</button>').join('');
+    $('outputViewer').append($('monitorContent'));
+    $('outputZip').hidden=!record||!entries.length;
+    selectStudioOutput(entries.find(item=>item.id===itemId)||entries[0]||null);
+    if(!$('outputStudio').open)$('outputStudio').showModal();
+  }
+  function selectStudioOutput(item) {
+    outputFlow.item=item;
+    $('outputChoices').querySelectorAll('[data-output-id]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.outputId===item?.id)));
+    renderMonitor();
+  }
+  function closeOutputStudio() {
+    if(!outputFlow)return;
+    outputFlow=null;
+    document.querySelector('.monitor').append($('monitorContent'));
+    if($('outputStudio').open)$('outputStudio').close();
+    renderMonitor();
+  }
+  async function previewOutputPDF(blob) {
+    pdfViewerController?.abort();
+    const controller=new AbortController(),signal=controller.signal,container=$('pdfFrame');
+    pdfViewerController=controller;
+    $('previewPDF').disabled=true;
+    container.textContent='PDF 미리보기 준비 중…';
+    try{
+      const pdf=await WCPDF.preview(blob,signal);
+      if(signal.aborted)return;
+      container.innerHTML='<div class="actions pdf-preview-controls"><button class="quiet" data-pdf-nav="-1">이전 쪽</button><span class="pdf-page" role="status"></span><button class="quiet" data-pdf-nav="1">다음 쪽</button><button class="quiet" data-pdf-zoom="-1" aria-label="PDF 축소">−</button><button class="quiet" data-pdf-zoom="1" aria-label="PDF 확대">＋</button></div><div class="pdf-canvas-scroll"></div>';
+      let pageNumber=1,zoom=1,render=null,sequence=0;
+      const scroll=container.querySelector('.pdf-canvas-scroll');
+      signal.addEventListener('abort',()=>render?.cancel(),{once:true});
+      async function paint(){
+        const id=++sequence;
+        render?.cancel();
+        try{
+          const page=await pdf.getPage(pageNumber);
+          if(signal.aborted||sequence!==id)return;
+          const original=page.getViewport({scale:1});
+          const fit=Math.min(1.5,(scroll.clientWidth||600)/original.width);
+          const scale=Math.min(fit*zoom,Math.sqrt(4500000/(original.width*original.height)));
+          const viewport=page.getViewport({scale});
+          const canvas=document.createElement('canvas');
+          canvas.width=Math.ceil(viewport.width);canvas.height=Math.ceil(viewport.height);
+          canvas.setAttribute('aria-label','PDF '+pageNumber+'쪽');
+          render=page.render({canvas,canvasContext:canvas.getContext('2d'),viewport});
+          await render.promise;
+          if(signal.aborted||sequence!==id)return;
+          scroll.replaceChildren(canvas);
+          container.querySelector('.pdf-page').textContent=pageNumber+' / '+pdf.numPages+'쪽 · '+Math.round(zoom*100)+'%';
+        }catch(error){
+          if(!signal.aborted&&sequence===id&&error.name!=='RenderingCancelledException')scroll.textContent='이 쪽을 표시하지 못했습니다. 다운로드한 PDF에서 확인하세요.';
+        }
+      }
+      container.querySelectorAll('.pdf-preview-controls button').forEach(button=>button.onclick=()=>{
+        if(button.dataset.pdfNav)pageNumber=Math.max(1,Math.min(pdf.numPages,pageNumber+Number(button.dataset.pdfNav)));
+        else zoom=Math.max(.55,Math.min(3,zoom+Number(button.dataset.pdfZoom)*.25));
+        void paint();
+      });
+      await paint();
+    }catch{
+      if(!signal.aborted)container.textContent='PDF 미리보기를 열 수 없습니다. 파일을 내려받아 확인하세요.';
+    }
+  }
+  function renderStudioFormat(result) {
+    const parent=$('monitorContent'),preview=parent.querySelector('.preview-text');
+    if(result.type==='csv'&&result.text){
+      try{
+        const rows=WCEngine.parseCSV(result.text),table=document.createElement('table'),wrapper=document.createElement('div');
+        wrapper.className='studio-table';wrapper.tabIndex=0;wrapper.setAttribute('aria-label','CSV 표 미리보기');
+        for(const row of rows.slice(0,100)){
+          const tr=table.insertRow();
+          for(const value of row.slice(0,30))tr.insertCell().textContent=value.slice(0,2000);
+        }
+        wrapper.append(table);preview.before(wrapper);
+        if(rows.length>100||rows[0]?.length>30){
+          const limit=document.createElement('p');limit.textContent='처음 100행 · 30열까지 표시합니다.';wrapper.after(limit);
+        }
+      }catch{ /* Preserve the original text when a partial CSV cannot be parsed. */ }
+    }
+    if(result.type==='text'&&/^(?:#{1,6} |[-*] )/m.test(result.text||'')){
+      const formatted=document.createElement('div');
+      formatted.className='studio-formatted';
+      for(const line of result.text.slice(0,40000).split('\n').slice(0,1000)){
+        const heading=line.match(/^(#{1,6}) (.*)$/);
+        const el=document.createElement(heading?'h'+Math.min(6,heading[1].length+2):'div');
+        el.textContent=heading?heading[2]:line.replace(/^[-*] /,'• ');
+        formatted.append(el);
+      }
+      const original=document.createElement('details'),summary=document.createElement('summary');
+      summary.textContent='원문 보기';preview.before(formatted,original);original.append(summary,preview);
+    }
+  }
+
+  function enablePaletteDrag() {
+    const list=$('cardList');
+    let dragState=null;
+    let suppressedCard=null;
+    list.addEventListener('pointerdown',event=>{
+      suppressedCard=null;
+      if(running||!board||event.pointerType==='mouse'||dragState||!event.target.closest('.touch-card-grip'))return;
+      const button=event.target.closest('[data-card]');
+      if(!button)return;
+      dragState={id:event.pointerId,card:button.dataset.card,x:event.clientX,y:event.clientY,marker:null};
+      list.setPointerCapture(event.pointerId);
+    });
+    list.addEventListener('pointermove',event=>{
+      const state=dragState;
+      if(state?.id!==event.pointerId)return;
+      if(!state.marker&&Math.hypot(event.clientX-state.x,event.clientY-state.y)>10){
+        state.marker=document.createElement('span');
+        state.marker.className='palette-drag-label';
+        state.marker.textContent=byId[state.card].name;
+        document.body.append(state.marker);
+        $('toolDrawer').classList.add('palette-drag-active');
+      }
+      if(state.marker)state.marker.style.transform='translate('+event.clientX+'px,'+event.clientY+'px)';
+    });
+    const finish=(event,cancel=false)=>{
+      const state=dragState;
+      if(state?.id!==event.pointerId)return;
+      dragState=null;
+      $('toolDrawer').classList.remove('palette-drag-active');
+      if(!state.marker)return;
+      state.marker.remove();
+      suppressedCard=state.card;
+      if(cancel||running||!board)return;
+      const bounds=board.viewport.getBoundingClientRect();
+      if(event.clientX<bounds.left||event.clientX>bounds.right||event.clientY<bounds.top||event.clientY>bounds.bottom)return;
+      const point=board.worldPoint(event);
+      addCard(state.card,null,{x:point.x-WCSpatial.NODE_WIDTH/2,y:point.y-WCSpatial.NODE_HEIGHT/2});
+    };
+    list.addEventListener('pointerup',event=>finish(event));
+    list.addEventListener('pointercancel',event=>finish(event,true));
+    list.addEventListener('lostpointercapture',event=>finish(event,true));
+    list.addEventListener('click',event=>{
+      if(suppressedCard===event.target.closest('[data-card]')?.dataset.card){
+        event.preventDefault();event.stopImmediatePropagation();suppressedCard=null;
+      }
+    },true);
+  }
+
+  function initializeStudio() {
+    const media=matchMedia('(prefers-color-scheme: dark)'),prefs=readJSON('workcraft.studio.v1')||{};
+    $('themeChoice').value=['system','light','dark'].includes(prefs.theme)?prefs.theme:'system';
+    $('autoCloseDrawer').checked=prefs.autoClose!==false;
+    const applyTheme=()=>{document.documentElement.dataset.studioTheme=$('themeChoice').value==='system'?(media.matches?'dark':'light'):$('themeChoice').value;};
+    const savePreferences=()=>{
+      applyTheme();
+      try{localStorage.setItem('workcraft.studio.v1',JSON.stringify({theme:$('themeChoice').value,autoClose:$('autoCloseDrawer').checked}));}catch{}
+    };
+    enablePaletteDrag();
+    applyTheme();media.addEventListener?.('change',applyTheme);
+    $('themeChoice').onchange=savePreferences;$('autoCloseDrawer').onchange=savePreferences;
+    $('studioVersion').textContent='WorkCraft '+WORKCRAFT_VERSION+' · Touch Studio';
+    $('toolsBtn').onclick=()=> $('toolDrawer').hidden?openDrawer('tool','cards',$('toolsBtn')):closeDrawer('toolDrawer');
+    $('menuBtn').onclick=()=>openDrawer('tool','menu',$('menuBtn'));
+    $('workspaceBtn').onclick=()=> $('workspaceDrawer').hidden?openDrawer('workspace',pendingApproval?'execution':'settings',$('workspaceBtn')):closeDrawer('workspaceDrawer');
+    document.querySelectorAll('[data-tool-tab]').forEach(b=>b.onclick=()=>openDrawer('tool',b.dataset.toolTab,drawerTrigger));
+    document.querySelectorAll('[data-work-tab]').forEach(b=>b.onclick=()=>openDrawer('workspace',b.dataset.workTab,drawerTrigger));
+    document.querySelectorAll('[data-close-drawer]').forEach(b=>b.onclick=()=>closeDrawer(b.dataset.closeDrawer));
+    document.addEventListener('keydown',event=>{
+      if(event.key!=='Escape'||document.querySelector('dialog[open]'))return;
+      for(const id of ['toolDrawer','workspaceDrawer'])if(!$(id).hidden){event.preventDefault();closeDrawer(id);}
+    });
+    $('newMenuBtn').onclick=()=>{newPipeline();closeDrawer('toolDrawer',false);};
+    $('saveMenuBtn').onclick=saveDesign;
+    $('importDesignBtn').onclick=()=>{if(running)return;$('importPicker').value='';$('importPicker').click();};
+    $('exportDesignsBtn').onclick=showSaved;
+    $('editSelectedBtn').onclick=()=>selected&&openCard(selected);
+    $('cardMenuBtn').onclick=()=>selected&&showCardMenu(selected);
+    $('inputChoices').onclick=e=>{
+      const button=e.target.closest('[data-input-card]');
+      if(button){selectInputCard(button.dataset.inputCard);$('inputChoices').querySelector('[aria-pressed="true"]')?.focus();}
+    };
+    $('inputStudio').addEventListener('close',()=>{if(!$('inputStudio').open)closeInputStudio();});
+    $('closeInputStudio').onclick=closeInputStudio;
+    $('stopInputRead').onclick=stop;
+    $('continueRun').onclick=confirmStudioRun;
+    $('expandInput').onclick=()=>{
+      const expanded=$('inputStudio').classList.toggle('full-editor');
+      $('expandInput').setAttribute('aria-pressed',String(expanded));
+      $('expandInput').textContent=expanded?'기본 크기':'전체 화면';
+    };
+    $('outputChoices').onclick=e=>{
+      const button=e.target.closest('[data-output-id]');
+      if(button)selectStudioOutput(outputFlow.entries.find(item=>item.id===button.dataset.outputId));
+    };
+    $('outputStudio').addEventListener('close',()=>{if(!$('outputStudio').open)closeOutputStudio();});
+    $('closeOutputStudio').onclick=closeOutputStudio;
+    $('outputZip').onclick=()=>outputFlow?.record&&showResultZip(outputFlow.record.runId);
+    const resizeModal=()=>document.documentElement.style.setProperty('--studio-visual-height',(window.visualViewport?.height||innerHeight)+'px');
+    window.visualViewport?.addEventListener('resize',resizeModal);resizeModal();
+    window.WorkCraftStudio={
+      refreshConnection:()=>{renderHeader();refreshInputStudio();},
+      installHelp:()=>dialog('<h2 id="dialogTitle">WorkCraft 설치</h2><p>Android Chrome에서는 브라우저 메뉴에서 앱 설치 또는 홈 화면에 추가를 선택하세요. PC에서는 주소 표시줄의 설치 아이콘을 사용할 수 있습니다.</p><div class="close-row"><button data-close class="quiet">닫기</button></div>'),
+      updateBlockReason:()=>{
+        if(running||testController||packageController||hasPendingSources())return '실행 또는 문서 처리가 끝난 후 업데이트할 수 있습니다.';
+        if(document.querySelector('dialog[open]')||board?.gesture)return '열린 편집을 마친 후 업데이트할 수 있습니다.';
+        const hasSources=files.size||referenceRecords.size||allNodes().some(n=>{
+          const cfg=n.config;
+          return !cfg.demoRecipe&&(cfg.referenceText||cfg.reference||
+            (n.card==='in_keyboard'&&cfg.sourceMode!=='sample'&&cfg.text)||
+            cfg.outputFilename||cfg.outputTitle);
+        });
+        if(hasSources||vault.length||runRecords.length)return '현재 창의 원문이나 결과를 먼저 내려받고 작업을 정리한 후 업데이트하세요.';
+        if(!saveLocal())return '설계도를 저장하지 못했습니다. JSON으로 내보낸 후 다시 열어 주세요.';
+        return '';
+      }
+    };
+    $('checkUpdateBtn').onclick=async()=>{
+      try{if(await window.WorkCraftStudio.checkUpdate?.())toast('현재 버전을 사용 중입니다.');}
+      catch{toast('온라인 상태에서 업데이트를 다시 확인하세요.');}
+    };
+  }
+  function execute() {
+    if(running)return;
+    if(WCEngine.validate(steps,{allowMissingSources:true}).length)return showValidation();
+    const available=inputCards();
+    const first=available.find(n=>inputReadiness(n)?.issue)||available[0];
+    if(first)showInputStudio(first.id,true);
   }
   function matchesSourceReview(approval) {
     return !!approval&&!sourcesNotReady()&&approval.sourceSnapshot===sourceReviewSnapshot()&&approval.sampleKey===sampleKey&&approval.snapshot===JSON.stringify(snapshotNodes(steps))&&approval.inputFiles.size===files.size&&[...approval.inputFiles].every(([id,file])=>files.get(id)===file);
@@ -1176,7 +1600,7 @@
     if(running)return;if(sourcesNotReady())return toast('입력·보조 문서를 읽는 중이거나 확인이 필요합니다. 카드 설정에서 상태를 확인하세요.');const errors=uiValidation();if(errors.length)return showValidation();
     if(hasQuality()&&!isPractice()&&!matchesSourceReview(approval))return reviewSources();
     const hasLLM=allNodes().some(n=>byId[n.card].llm);
-    if(hasLLM){try{WCLLM.normalizeSettings(settings);}catch(e){toast(e.message);showSettings();return;}}
+    if(hasLLM){try{WCLLM.normalizeSettings(settings);if(!navigator.onLine||WCLLM.needsDirectConsent(settings))return toast('LLM 연결 설정을 확인하세요.');}catch(e){toast(e.message);showSettings();return;}}
     resetRun();running=true;controller=new AbortController();const runController=controller,runSettings={...settings};
     const record={schemaVersion:1,runId:WCEngine.newRunId(),workId,title,fileBase:baseName(),startedAt:new Date().toISOString(),status:'preparing',outputSerial:0,sourceCatalog:[],sourceIds:[],events:[],drafts:[],reviews:[],...(hasLLM?{model:runSettings.model,apiMode:runSettings.apiMode,transport:runSettings.transport}:{})};
     record.trace=WCEngine.createExecutionTrace(steps,record.runId);record.followExecution=true;record.previewPinned=false;record.previewNodeId=selected;
@@ -1209,6 +1633,8 @@
               resolve(accepted);
             }};
             renderExecutionDisplay();renderSelectedOutputResult();renderMonitor();renderVault();
+            openDrawer('workspace','execution');
+            $('approveGate')?.focus();
           });
         },
         onExecution:event=>{
@@ -1274,7 +1700,9 @@
       if(record.status==='partial'&&error.partialResult){if(!record.previewPinned){currentResult=error.partialResult;record.previewNodeId=null;}rememberSources(error.partialResult);try{retainResult(record,error.partialResult,error.path||'작업');}catch(limit){log(limit.message,'warning');}}
       if(error.warnings?.length)log(error.warnings.join(' · '),'warning');
       log(error.message,record.status==='partial'?'warning':'error');toast(error.message);
-    } finally {if(active()){record.finishedAt=new Date().toISOString();clearInterval(executionClock);executionClock=null;if(!record.previewPinned)selected=record.previewNodeId;running=false;controller=null;pendingApproval=null;renderAll();}}
+    } finally {if(active()){record.finishedAt=new Date().toISOString();clearInterval(executionClock);executionClock=null;if(!record.previewPinned)selected=record.previewNodeId;running=false;controller=null;pendingApproval=null;renderAll();
+      if(vault.some(v=>v.r.runId===record.runId)&&record.status!=='cancelled')showOutputStudio(record);
+    }}
   }
   function showValidation() {
     const errors=uiValidation();
@@ -1305,8 +1733,8 @@
   }
   function showSettings() {
     if(running)return;
-    dialog('<h2 id="dialogTitle">LLM 연결 설정</h2><p>사용할 서버와 모델을 지정하세요. 기본값은 기관 LLM입니다.</p>'+
-      '<div class="preset-row"><button class="quiet" data-preset="moip">기관 기본값</button><button class="quiet" data-preset="luna">OpenAI · GPT-6 Luna</button><button class="quiet" data-preset="custom">직접 설정</button></div>'+
+    dialog('<h2 id="dialogTitle">LLM 연결 설정</h2><p>사용할 서버와 모델을 지정하세요. 신규 설정 기본값은 OpenAI · GPT-6 Luna입니다.</p>'+
+      '<div class="preset-row"><button class="quiet" data-preset="moip">기관 LLM · GPT-OSS 120B</button><button class="quiet" data-preset="luna">OpenAI · GPT-6 Luna</button><button class="quiet" data-preset="custom">직접 설정</button></div>'+
       '<div class="settings-grid"><div class="full">'+settingField('BASE URL','baseUrl',settings.baseUrl)+'</div>'+
       '<div>'+settingField('MODEL','model',settings.model)+'</div><div>'+settingField('최대 출력 토큰 (기본 30,000)','maxTokens',settings.maxTokens,{type:'number'})+'</div>'+
       '<div class="full">'+settingField('API 키','apiKey',settings.apiKey,{type:'password'})+'<div class="field-meta"><label class="check-label"><input type="checkbox" id="rememberKey" '+(settings.rememberKey?'checked':'')+'> 이 PC에 API 키 기억</label><button id="toggleKey" class="text-button" type="button">표시</button></div><p class="help-text">기본은 현재 창에서만 사용합니다. “기억”을 선택하면 브라우저에 평문으로 저장됩니다. 공용 PC에서는 선택하지 마세요.</p></div>'+
@@ -1316,27 +1744,31 @@
       '<div>'+settingField('요청 제한시간 (초)','timeoutSeconds',settings.timeoutSeconds,{type:'number',min:1,max:3600})+'</div></div>'+
       '<p class="endpoint-preview">요청 주소 <code id="endpointPreview"></code></p><p class="help-text">Responses는 max_output_tokens를 사용합니다. 최신 모델은 지원 API가 다를 수 있으므로 서버 설명에 맞춰 선택하세요. 응답 상한은 추론 토큰을 포함할 수 있으며 서버 한도에 따라 조정해야 합니다.</p><p class="help-text">연결 테스트는 설정한 출력 한도와 별도로 최대 64토큰을 사용합니다. 실제 작업에는 위의 최대 출력 토큰 설정이 적용됩니다.</p>'+
       '<details><summary>고급 옵션 · 모델이 지원할 때만 지정</summary><div class="settings-grid"><div>'+settingField('추론 수준','reasoningEffort',settings.reasoningEffort,{select:[['','서버 기본값 (전송 안 함)'],['none','none'],['low','low'],['medium','medium'],['high','high'],['xhigh','xhigh'],['max','max']]})+'</div><div>'+settingField('Temperature (비워두면 전송 안 함)','temperature',settings.temperature,{type:'number',min:0,max:2,step:.1})+'</div></div></details>'+
+      '<div class="sourcebox"><p>브라우저 직접 연결에서 API 키는 사용자의 브라우저에 노출됩니다. 신뢰할 수 있는 사용자 관리 프록시를 연결 주소로 사용할 수 있습니다.</p><label class="check-label"><input id="directConsent" type="checkbox" '+(settings.directConsent?'checked':'')+'> OpenAI 직접 연결 허용</label></div>'+
       '<div class="sourcebox"><b>문서 · 개인정보 안내</b><p>로컬 카드는 외부 LLM에 연결하지 않습니다. LLM 카드는 원문과 참조 텍스트를 위 서버로 전송합니다. 서버의 보관 정책은 해당 운영자 정책을 따릅니다.</p><p>로컬 경유는 Node.js로 실행한 127.0.0.1 화면에서 사용합니다. 키와 요청은 디스크에 저장하지 않습니다.</p></div>'+
       '<label class="check-label"><input id="netToggle" type="checkbox" '+(storage.allowNet?'checked':'')+'> 번들이 없는 환경에서 외부 PDF.js 코드 불러오기 허용</label><p class="help-text">기본은 꺼짐입니다. 앱에 함께 제공된 PDF.js와 로컬 Poppler를 사용합니다. 허용하면 번들이 없는 환경에서 고정 버전 코드를 jsDelivr에서 받아 브라우저에서 처리합니다. 문서 원문을 CDN에 업로드하지 않습니다.</p>'+
       '<p id="settingsStatus" role="status" class="settings-status"></p><div class="close-row"><button class="quiet danger" id="forgetKey">저장된 키 지우기</button><button class="quiet" id="testConnection">연결 테스트 (소량 호출)</button><button class="quiet" data-close>닫기</button><button class="primary" id="saveSettings">설정 저장</button></div>');
     function collect() {
-      const next={...settings};Object.keys(WCLLM.DEFAULTS).forEach(k=>{if($('setting_'+k))next[k]=$('setting_'+k).value;});next.rememberKey=$('rememberKey').checked;return WCLLM.normalizeSettings(next);
+      const next={...settings};Object.keys(WCLLM.DEFAULTS).forEach(k=>{if($('setting_'+k))next[k]=$('setting_'+k).value;});next.rememberKey=$('rememberKey').checked;next.directConsent=$('directConsent').checked;return WCLLM.normalizeSettings(next);
     }
     function updateEndpoint() {
       try{$('endpointPreview').textContent=WCLLM.endpoint(collect());}catch{$('endpointPreview').textContent='주소와 설정을 확인하세요.';}
       $('tokenParamField').hidden=$('setting_apiMode').value==='responses';
     }
     let previousBase=$('setting_baseUrl').value;
-    $('setting_baseUrl').addEventListener('change',()=>{
+    $('setting_baseUrl').addEventListener('input',()=>{
       const current=$('setting_baseUrl').value;
-      if(current!==previousBase){$('setting_apiKey').value='';$('rememberKey').checked=false;$('settingsStatus').textContent='서버 주소가 바뀌어 키 입력을 비웠습니다. 해당 서버의 키를 입력하세요.';previousBase=current;}
+      if(current!==previousBase){$('setting_apiKey').value='';$('rememberKey').checked=false;$('directConsent').checked=false;$('settingsStatus').textContent='서버 주소가 바뀌어 키 입력을 비웠습니다. 해당 서버의 키를 입력하세요.';previousBase=current;}
       updateEndpoint();
     });
     $('dialogBody').querySelectorAll('input,select').forEach(input=>input.addEventListener('input',updateEndpoint));
     $('dialogBody').querySelectorAll('[data-preset]').forEach(b=>b.onclick=()=>{
-      if(b.dataset.preset==='custom'){$('setting_baseUrl').focus();return;}
-      const next=b.dataset.preset==='moip'?WCLLM.DEFAULTS:{...WCLLM.DEFAULTS,baseUrl:'https://api.openai.com/v1',model:'gpt-6-luna',apiMode:'responses',tokenParam:'max_completion_tokens'};
-      Object.keys(next).forEach(k=>{if($('setting_'+k))$('setting_'+k).value=next[k];});$('rememberKey').checked=false;previousBase=next.baseUrl;updateEndpoint();$('settingsStatus').textContent='기본값을 채웠습니다. 사용할 API 키를 입력하고 저장하세요.';
+      if(b.dataset.preset==='custom'){
+        $('setting_apiKey').value='';$('rememberKey').checked=false;$('directConsent').checked=false;
+        $('setting_baseUrl').focus();return;
+      }
+      const next=b.dataset.preset==='moip'?WCLLM.INSTITUTION:WCLLM.DEFAULTS;
+      Object.keys(next).forEach(k=>{if($('setting_'+k))$('setting_'+k).value=next[k];});$('rememberKey').checked=false;$('directConsent').checked=false;previousBase=next.baseUrl;updateEndpoint();$('settingsStatus').textContent='기본값을 채웠습니다. 사용할 API 키를 입력하고 저장하세요.';
     });
     $('toggleKey').onclick=()=>{const input=$('setting_apiKey');input.type=input.type==='password'?'text':'password';$('toggleKey').textContent=input.type==='password'?'표시':'숨기기';};
     $('saveSettings').onclick=()=>{try{saveSettings(collect());storage.allowNet=$('netToggle').checked;saveLocal();closeDialog();renderAll();toast('LLM 설정을 저장했습니다.');}catch(e){$('settingsStatus').textContent=e.message;}};
@@ -1357,15 +1789,15 @@
     updateEndpoint();
   }
   function showHelp() {
-    dialog('<h2 id="dialogTitle">WorkCraft 스케치북 안내</h2><h3>자유롭게 펼치기</h3><p>카드를 끌어 원하는 위치에 배치합니다. 휠이나 두 손가락으로 확대·축소하고, 빈 곳 또는 Space + 드래그로 화면을 이동하세요. 카드를 두 번 누르면 가까이 확대합니다. 전체 보기(0), 선택 보기(F), 미니맵으로 위치를 찾습니다.</p><h3>흐름 연결하기</h3><p>출발 카드의 오른쪽 점 → 다음 카드의 왼쪽 점을 누르거나 끌어 연결합니다. 다음 카드를 해당 실행 위치로 옮기며 화면 좌표는 유지됩니다. 분기·반복 내부는 카드 아래의 경로 연결점을 사용하세요. 분기·반복 구조 안에서 실행하며 임의 순환 연결은 허용하지 않습니다. 순서 보기에서는 기존 ＋, ↑, ↓ 방식도 사용할 수 있습니다.</p><h3>영역으로 정리하기</h3><p>Shift + 클릭 또는 Shift + 빈 곳 드래그로 여러 카드를 선택해 함께 이동합니다. 영역 버튼으로 묶고, 제목을 끌면 안에 포함된 카드도 따라갑니다. 영역 이름·색상·크기는 ··· 버튼으로 편집합니다. 하단 영역 이름과 단계 둘러보기로 확대 이동할 수 있습니다. 위치 편집은 되돌리기 또는 Ctrl/Cmd + Z로 복구합니다.</p><h3>실행 준비</h3><ol><li><b>설계도 선택</b> — API 키 없이 쓰려면 “PDF · HWPX 함께 만들기”로 시작하세요.</li><li><b>입력 준비</b> — 입력 카드를 눌러 텍스트를 쓰거나 파일을 넣습니다.</li><li><b>카드 연결</b> — 필요한 위치의 ＋를 누르고 보관함에서 카드를 선택합니다. 각 카드의 ↑ ↓, 복제, 삭제 버튼을 사용하세요.</li><li><b>분기·반복</b> — 분기 경로와 반복 영역 안에 카드를 넣습니다. 조건 분기는 한 경로만, 전체 분기는 모든 경로를 차례로 실행합니다.</li><li><b>LLM 설정</b> — 서버·모델·API 키와 Chat / Responses 방식을 지정합니다.</li><li><b>실행·검토</b> — 모니터에서 결과를 확인하고 결과물 창고에서 내려받습니다.</li></ol><h3>문서 지원</h3><p>입력: 키보드, TXT/MD, CSV, PDF, HWPX, DOCX. 출력: 화면, TXT, CSV, PDF, HWPX. PDF는 텍스트 레이어를 읽으며 스캔 OCR은 포함되지 않습니다. HWPX 출력은 기본 문단형입니다.</p><h3>저장 범위</h3><p>설계도와 연결 설정은 현재 브라우저에 저장합니다. 키보드 원문, 참조 내용, 파일과 결과는 현재 작업 메모리에만 있습니다. API 키 저장은 선택 사항입니다. JSON 내보내기에는 문서와 API 키가 들어가지 않습니다.</p><h3>실행 한도</h3><p>최대 64개 카드, 6단계 중첩, 6개 분기, 반복 20회, 총 200개 실행 동작으로 제한합니다. 한도를 넘는 입력은 임의로 잘라 처리하지 않습니다.</p><p class="help-text">본 제품은 한컴의 HWP 문서 파일(.hwp) 공개 문서를 참고하여 개발하였습니다.</p><div class="close-row"><button class="quiet" data-close>닫기</button></div>');
+    dialog('<h2 id="dialogTitle">WorkCraft 스케치북 안내</h2><h3>자유롭게 펼치기</h3><p>카드를 끌어 원하는 위치에 배치합니다. 휠이나 두 손가락으로 확대·축소하고, 빈 곳 또는 Space + 드래그로 화면을 이동하세요. 카드를 두 번 누르면 입력·결과 또는 상세 설정을 엽니다. 길게 누르거나 ⋯에서 카드 메뉴를 열 수 있습니다. 전체 보기(0), 선택 보기(F), 미니맵으로 위치를 찾습니다.</p><h3>흐름 연결하기</h3><p>출발 카드의 오른쪽 점 → 다음 카드의 왼쪽 점을 누르거나 끌어 연결합니다. 다음 카드를 해당 실행 위치로 옮기며 화면 좌표는 유지됩니다. 분기·반복 내부는 카드 아래의 경로 연결점을 사용하세요. 분기·반복 구조 안에서 실행하며 임의 순환 연결은 허용하지 않습니다. 순서 보기에서는 기존 ＋, ↑, ↓ 방식도 사용할 수 있습니다.</p><h3>영역으로 정리하기</h3><p>Shift + 클릭 또는 Shift + 빈 곳 드래그로 여러 카드를 선택해 함께 이동합니다. 영역 버튼으로 묶고, 제목을 끌면 안에 포함된 카드도 따라갑니다. 영역 이름·색상·크기는 ··· 버튼으로 편집합니다. 하단 영역 이름과 단계 둘러보기로 확대 이동할 수 있습니다. 위치 편집은 되돌리기 또는 Ctrl/Cmd + Z로 복구합니다.</p><h3>실행 준비</h3><ol><li><b>설계도 선택</b> — API 키 없이 쓰려면 “PDF · HWPX 함께 만들기”로 시작하세요.</li><li><b>입력 준비</b> — 입력 카드를 눌러 텍스트를 쓰거나 파일을 넣습니다.</li><li><b>카드 연결</b> — 필요한 위치의 ＋를 누르고 보관함에서 카드를 선택합니다. 각 카드의 ↑ ↓, 복제, 삭제 버튼을 사용하세요.</li><li><b>분기·반복</b> — 분기 경로와 반복 영역 안에 카드를 넣습니다. 조건 분기는 한 경로만, 전체 분기는 모든 경로를 차례로 실행합니다.</li><li><b>LLM 설정</b> — 서버·모델·API 키와 Chat / Responses 방식을 지정합니다.</li><li><b>실행·검토</b> — 모니터에서 결과를 확인하고 결과물 창고에서 내려받습니다.</li></ol><h3>문서 지원</h3><p>입력: 키보드, TXT/MD, CSV, PDF, HWPX, DOCX. 출력: 화면, TXT, CSV, PDF, HWPX. PDF는 텍스트 레이어를 읽으며 스캔 OCR은 포함되지 않습니다. HWPX 출력은 기본 문단형입니다.</p><h3>저장 범위</h3><p>설계도와 연결 설정은 현재 브라우저에 저장합니다. 키보드 원문, 참조 내용, 파일과 결과는 현재 작업 메모리에만 있습니다. API 키 저장은 선택 사항입니다. JSON 내보내기에는 문서와 API 키가 들어가지 않습니다.</p><h3>실행 한도</h3><p>최대 64개 카드, 6단계 중첩, 6개 분기, 반복 20회, 총 200개 실행 동작으로 제한합니다. 한도를 넘는 입력은 임의로 잘라 처리하지 않습니다.</p><p class="help-text">본 제품은 한컴의 HWP 문서 파일(.hwp) 공개 문서를 참고하여 개발하였습니다.</p><div class="close-row"><button class="quiet" data-close>닫기</button></div>');
   }
   // Event handlers delegate to stable containers so the editor remains responsive after updates.
-  $('recipes').onclick=e=>{const b=e.target.closest('[data-recipe]');if(b)loadRecipe(b.dataset.recipe);};
+  $('recipes').onclick=e=>{const b=e.target.closest('[data-recipe]');if(b){loadRecipe(b.dataset.recipe);closeDrawer('toolDrawer',false);}};
   $('filters').onclick=e=>{const b=e.target.closest('[data-filter]');if(b){filter=b.dataset.filter;renderLibrary();}};
   $('cardSearch').oninput=renderLibrary;
   $('cardList').onclick=e=>{const b=e.target.closest('[data-card]');if(b)addCard(b.dataset.card);};
   function actions(e) {
-    const remove=e.target.closest('[data-remove]');if(remove){removeCard(remove.dataset.remove);return true;}
+    const remove=e.target.closest('[data-remove]');if(remove){confirmRemoveCard(remove.dataset.remove);return true;}
     const move=e.target.closest('[data-move]');if(move){moveCard(move.dataset.move,Number(move.dataset.dir));return true;}
     const duplicate=e.target.closest('[data-duplicate]');if(duplicate){duplicateCard(duplicate.dataset.duplicate);return true;}
     return false;
@@ -1373,7 +1805,7 @@
   $('track').onclick=e=>{
     if(viewMode==='canvas')return;
     if(actions(e))return;
-    const add=e.target.closest('[data-add-at]');if(add&&!running){const container=add.closest('[data-lane]');target={key:container.dataset.lane,index:Number(container.dataset.index)};renderTrack();renderLibrary();$('cardSearch').focus();if(innerWidth<850)$('cardList').scrollIntoView({block:'nearest'});return;}
+    const add=e.target.closest('[data-add-at]');if(add&&!running){const container=add.closest('[data-lane]');target={key:container.dataset.lane,index:Number(container.dataset.index)};renderTrack();renderLibrary();openDrawer('tool','cards');$('cardSearch').focus();return;}
     const choice=e.target.closest('[data-select]');if(choice)select(choice.dataset.select,true);
   };
   $('inspector').onclick=e=>{
@@ -1437,13 +1869,22 @@
   $('vaultList').onclick=e=>{
     const dl=e.target.closest('[data-download]'),preview=e.target.closest('[data-preview]'),remove=e.target.closest('[data-delete-result]');
     if(dl){const v=vault.find(v=>v.id===dl.dataset.download);if(v)downloadResult(v.r,v.name);}
-    if(preview&&!pendingApproval){const v=vault.find(v=>v.id===preview.dataset.preview);if(v){currentResult=v.r;select(null,false);$('monitorContent').scrollIntoView({block:'nearest'});}}
+    if(preview&&!running){const v=vault.find(v=>v.id===preview.dataset.preview);if(v)showOutputStudio(runRecords.find(r=>r.runId===v.r.runId),null,v.id);}
     if(remove)deleteResult(remove.dataset.deleteResult);
     const zip=e.target.closest('[data-result-zip]');if(zip)showResultZip(zip.dataset.resultZip);
     if(e.target.closest('[data-restart-work]'))execute();
   };
   $('exportWorkBtn').onclick=showWorkZip;$('diagnosticZipBtn').onclick=showDiagnosticZip;$('clearCaseBtn').onclick=showClearCase;
-  $('clearResultsBtn').onclick=()=>{if(running)return;cancelResultDownloads();vault=[];runRecords=[];for(const n of allNodes())delete n.outputNeedsRerun;resetRun();releasePreview();renderAll();toast('현재·이전 실행의 결과를 비웠습니다.');};
+  $('clearResultsBtn').onclick=()=>{
+    if(running||!runRecords.length)return;
+    dialog('<h2 id="dialogTitle">실행 결과 비우기</h2><p>현재 창의 결과물과 실행 기록을 모두 지울까요?</p><div class="close-row"><button class="quiet" data-close>취소</button><button id="confirmClearResults" class="primary">결과 비우기</button></div>');
+    $('confirmClearResults').onclick=()=>{
+      closeDialog();
+      cancelResultDownloads();vault=[];runRecords=[];
+      for(const n of allNodes())delete n.outputNeedsRerun;
+      resetRun();releasePreview();renderAll();toast('현재·이전 실행의 결과를 비웠습니다.');
+    };
+  };
   $('dialogBody').onclick=e=>{if(e.target.closest('[data-close]'))closeDialog();};
   $('dialog').addEventListener('cancel',releaseDialog);
   document.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>{view=pendingApproval?'result':b.dataset.view;renderMonitor();});
@@ -1454,10 +1895,11 @@
   $('track').addEventListener('pointerdown',pauseExecutionFollow,true);
   $('track').addEventListener('wheel',pauseExecutionFollow,{capture:true,passive:true});
   $('track').addEventListener('keydown',pauseExecutionFollow,true);
-  $('runBtn').onclick=execute;$('stopBtn').onclick=stop;$('newBtn').onclick=newPipeline;$('undoBtn').onclick=undo;
+  $('runBtn').onclick=execute;$('stopBtn').onclick=stop;$('newBtn').onclick=newPipeline;
   $('saveBtn').onclick=saveDesign;$('savedBtn').onclick=showSaved;$('settingsBtn').onclick=showSettings;$('helpBtn').onclick=showHelp;$('validity').onclick=showValidation;
   if($('canvasViewBtn'))$('canvasViewBtn').onclick=()=>setView('canvas');if($('listViewBtn'))$('listViewBtn').onclick=()=>setView('list');
   window.addEventListener('beforeunload',()=>{if(persistTimer)saveLocal();releasePreview();releaseSourcePreview();abortSourceReads();WCSources.clearCache();controller?.abort();packageController?.abort();cancelResultDownloads();for(const url of downloadURLs.keys())releaseDownload(url);});
+  initializeStudio();
   // Previous v2 designs migrate once; their original storage remains untouched.
   const loaded=readJSON(STATE_KEY)||readJSON('workcraft.pipeline.v2');
   try {
