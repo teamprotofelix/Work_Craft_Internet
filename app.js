@@ -183,11 +183,12 @@
     clearTimeout(toastTimer);
     toastTimer=setTimeout(()=>{node.classList.remove('show');node.hidePopover?.();},4500);
   }
-  function saveLocal() {
+  let ordinary=null,lessonUI;
+  function saveLocal(designs=storage.saved) {
     clearTimeout(persistTimer);persistTimer=null;
     try {
-      localStorage.setItem(STATE_KEY,JSON.stringify({saved:storage.saved.map(WCDesigns.sanitizeDesign),count:storage.count,allowNet:storage.allowNet,
-        last:WCDesigns.sanitizeDesign(currentDesign())}));
+      localStorage.setItem(STATE_KEY,JSON.stringify({saved:designs.map(WCDesigns.sanitizeDesign),count:storage.count,allowNet:storage.allowNet,
+        last:ordinary?.design||WCDesigns.sanitizeDesign(currentDesign())}));
       $('saveState').hidden=true;
       return true;
     } catch { $('saveState').hidden=false;return false; }
@@ -395,8 +396,12 @@
     if(byId[at.node.card].cat==='입력')return toast('입력 카드는 흐름의 시작입니다. 입력 카드에서 다음 카드로 연결하세요.');
     const descendants=new Set(WCEngine.flatten([at.node]).map(n=>n.id));
     if((sourceId&&descendants.has(sourceId))||(position.key!=='root'&&descendants.has(position.key.split(':')[1])))return toast('상위 카드를 자기 내부 경로에 연결할 수 없습니다. 반복 카드를 사용하세요.');
-    if(at.list===dest&&(position.index===at.index||position.index===at.index+1))return toast('이미 이 순서로 연결되어 있습니다.');
-    if(moveTo(id,position))toast('연결 순서를 바꿨습니다. 카드 위치는 유지됩니다.');
+    if(at.list===dest&&position.index===at.index){
+      lessonUI?.connected(sourceId,id);
+      return toast('이 순서로 연결되어 있습니다.');
+    }
+    if(at.list===dest&&position.index===at.index+1)return toast('이미 이 순서로 연결되어 있습니다.');
+    if(moveTo(id,position)){lessonUI?.connected(sourceId,id);toast('연결 순서를 바꿨습니다. 카드 위치는 유지됩니다.');}
   }
   function editFrame(id,isNew=false) {
     if(running)return;const frame=sketchbook.frames.find(f=>f.id===id);if(!frame)return;
@@ -424,7 +429,7 @@
     if(!initial)remember();
     workId=++workSerial;abortSourceReads();fileRecords.clear();referenceRecords.clear();WCSources.clearCache();steps=WC.cloneNodes(recipe.steps);title=recipe.name;activeRecipe=id;sampleKey=recipe.sample||null;files=new Map();target=null;selected=steps[0]?.id||null;sketchbook=freshSketchbook();autoFit=true;pendingCanvasPoint=null;
     for(const n of allNodes())if(byId[n.card].cat==='입력'&&!n.config.demoRecipe&&sampleKey&&(n.card!=='in_keyboard'||n.config.text===samples[sampleKey].text))Object.assign(n.config,{sampleKey,sourceMode:'sample'});
-    resetRun();renderAll();saveLocal();if(!initial)toast(recipe.name+' 설계도를 불러왔습니다.');
+    resetRun();renderAll();saveLocal();lessonUI?.loaded(id);if(!initial)toast(recipe.name+' 설계도를 불러왔습니다.');
   }
   function loadDesign(design,initial=false) {
     if(running)return;
@@ -444,9 +449,9 @@
     dialog('<h2 id="dialogTitle">현재 작업 바꾸기</h2><p>카드에 입력한 원문과 첨부 자료는 새 작업에 이어지지 않습니다. 이전 실행 결과는 결과함에 남고, 입력은 되돌리기 이력이 남아 있는 동안 복원할 수 있습니다.</p><div class="close-row"><button class="quiet" data-close autofocus>취소</button><button id="replaceWorkBtn" class="primary">작업 바꾸기</button></div>');
     $('replaceWorkBtn').onclick=()=>{closeDialog();action();};
   }
-  function newPipeline() {
+  function newPipeline(quiet=false) {
     if(running)return;remember();workId=++workSerial;abortSourceReads();fileRecords.clear();referenceRecords.clear();WCSources.clearCache();steps=[];title='새 작업';activeRecipe=null;sampleKey=null;files=new Map();selected=null;target={key:'root',index:0};sketchbook=freshSketchbook();autoFit=false;pendingCanvasPoint=null;
-    resetRun();renderAll();saveLocal();toast('새 작업 · 이전 입력 자료는 비웠습니다. 이전 실행 결과는 결과함에 남습니다. 입력 카드부터 추가하세요.');
+    resetRun();renderAll();saveLocal();if(!quiet)toast('새 작업 · 이전 입력 자료는 비웠습니다. 이전 실행 결과는 결과함에 남습니다. 입력 카드부터 추가하세요.');
   }
   function select(id,openSettings=false) {
     if(running&&currentRun){currentRun.previewPinned=true;currentRun.previewNodeId=id;pauseExecutionFollow();}
@@ -925,6 +930,7 @@
     const held=()=>[...downloadURLs.values()].reduce((sum,item)=>sum+item.size,0);
     while(downloadURLs.size&&(downloadURLs.size>=12||held()+blob.size>128*MIB))releaseDownload(downloadURLs.keys().next().value);
     const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;document.body.append(a);a.click();a.remove();
+    lessonUI?.downloaded(name);
     downloadURLs.set(url,{size:blob.size,timer:setTimeout(()=>releaseDownload(url),15000)});
   }
   function baseName() {return outputBase(title,50)||'WorkCraft';}
@@ -1585,6 +1591,7 @@
   }
   function selectStudioOutput(item) {
     outputFlow.item=item;
+    lessonUI?.viewed(outputFlow.record,item);
     $('outputChoices').value=item?.id||'';
     $('outputStudioTitle').textContent=!item?'결과 스튜디오':isScreenResult(item)?'화면 결과':'파일 결과';
     $('outputFeedback').textContent='';
@@ -1775,12 +1782,13 @@
     enablePaletteDrag();
     applyTheme();media.addEventListener?.('change',applyTheme);
     $('themeChoice').onchange=savePreferences;$('autoCloseDrawer').onchange=savePreferences;
-    $('studioVersion').textContent='WorkCraft '+WORKCRAFT_VERSION+' · Creative Toolbar & Calm Workspace';
+    $('studioVersion').textContent='WorkCraft '+WORKCRAFT_VERSION+' · Interactive Tutorial Studio';
     document.querySelectorAll('[data-library-tab]').forEach(button=>button.onclick=()=>{
       const tab=button.dataset.libraryTab;
       if(button.getAttribute('aria-expanded')==='true')return closeDrawer('toolDrawer');
       openDrawer('tool',tab,button);
       if(tab==='cards')$('cardSearch').focus({preventScroll:true});
+      else if(tab==='tutorial')lessonUI.library();
       else if(tab==='designs')$('savedBtn').focus({preventScroll:true});
     });
     $('exitStudioBtn').onclick=toggleStudioFullscreen;
@@ -1843,6 +1851,7 @@
       refreshConnection:()=>{renderHeader();refreshInputStudio();},
       installHelp:()=>dialog('<h2 id="dialogTitle">WorkCraft 설치</h2><p>Android Chrome에서는 브라우저 메뉴에서 앱 설치 또는 홈 화면에 추가를 선택하세요. PC에서는 주소 표시줄의 설치 아이콘을 사용할 수 있습니다.</p><div class="close-row"><button data-close class="quiet">닫기</button></div>'),
       updateBlockReason:()=>{
+        if(ordinary)return '튜토리얼을 종료하고 원래 작업으로 돌아간 뒤 업데이트하세요.';
         if(running||testController||packageController||hasPendingSources())return '실행 또는 문서 처리가 끝난 후 업데이트할 수 있습니다.';
         if(document.querySelector('dialog[open]')||board?.gesture)return '열린 편집을 마친 후 업데이트할 수 있습니다.';
         const hasSources=files.size||referenceRecords.size||allNodes().some(n=>{
@@ -2006,14 +2015,31 @@
   function saveDesign() {
     if(running||!steps.length)return;
     dialog('<h2 id="dialogTitle">나의 설계도로 저장</h2><p>카드 위치·화면 배율·영역 이름·분기·반복 설정과 업무 지시문을 이 브라우저에 보관합니다. 입력한 원문, 참조 문서, 파일, 결과, API 키는 설계도에 포함되지 않습니다.</p><label for="designName">설계도 이름</label><input id="designName" maxlength="80" value="'+esc(title)+'"><div class="close-row"><button class="quiet" data-close>취소</button><button class="primary" id="confirmSave">저장</button></div>');
-    $('confirmSave').onclick=()=>{try{const entry=WCDesigns.sanitizeDesign(currentDesign($('designName').value||'나의 설계도'));storage.saved=storage.saved.filter(d=>d.name!==entry.name);storage.saved.unshift(entry);storage.saved=storage.saved.slice(0,40);title=entry.name;const saved=saveLocal();closeDialog();renderTrack();if(saved)toast('설계도를 저장했습니다.');}catch(e){toast(e.message);}};
+    $('confirmSave').onclick=()=>{
+      try{
+        const entry=WCDesigns.sanitizeDesign(currentDesign($('designName').value||'나의 설계도'));
+        const previous=storage.saved,previousTitle=title;
+        if(ordinary&&previous.some(d=>d.name===entry.name)){
+          $('designName').focus();
+          return toast('이미 저장된 이름입니다. 학습 설계도에 새 이름을 붙여 주세요.');
+        }
+        if(ordinary&&previous.length>=40)return toast('설계도 40개가 저장되어 있어요. JSON으로 내보내 주세요.');
+        storage.saved=[entry,...previous.filter(d=>d.name!==entry.name)].slice(0,40);
+        title=entry.name;
+        const saved=saveLocal();
+        if(ordinary&&!saved){storage.saved=previous;title=previousTitle;}
+        closeDialog();renderTrack();
+        if(saved){lessonUI?.saved();toast('설계도를 저장했습니다.');}
+      }catch(e){toast(e.message);}
+    };
   }
   function showSaved() {
-    dialog('<h2 id="dialogTitle">나의 설계도</h2><p>설계도는 현재 브라우저에 저장됩니다. JSON으로 내보내면 다른 PC에서도 사용할 수 있습니다. 기존 v2/v3 설계도도 가져올 수 있습니다.</p>'+
-      (storage.saved.length?storage.saved.map((d,i)=>'<div class="saved-row"><strong>'+esc(d.name)+'</strong><small>'+WCDesigns.sanitizeNodes(d.steps||d.cards).length+'개 최상위 카드</small><button class="quiet" data-load="'+i+'" '+(running?'disabled':'')+'>불러오기</button><button class="quiet danger" data-delete-design="'+i+'">삭제</button></div>').join(''):'<div class="empty">저장된 설계도가 없습니다.</div>')+
+    const notice=ordinary?'<p>학습 중에는 설계도를 삭제할 수 없습니다. 종료 후 관리해 주세요.</p>':'';
+    dialog('<h2 id="dialogTitle">나의 설계도</h2>'+notice+'<p>설계도는 현재 브라우저에 저장됩니다. JSON으로 내보내면 다른 PC에서도 사용할 수 있습니다. 기존 v2/v3 설계도도 가져올 수 있습니다.</p>'+
+      (storage.saved.length?storage.saved.map((d,i)=>'<div class="saved-row"><strong>'+esc(d.name)+'</strong><small>'+WCDesigns.sanitizeNodes(d.steps||d.cards).length+'개 최상위 카드</small><button class="quiet" data-load="'+i+'" '+(running?'disabled':'')+'>불러오기</button><button class="quiet danger" data-delete-design="'+i+'" '+(ordinary?'disabled':'')+'>삭제</button></div>').join(''):'<div class="empty">저장된 설계도가 없습니다.</div>')+
       '<div class="close-row"><button class="quiet" id="importDesign" '+(running?'disabled':'')+'>JSON 가져오기</button><button class="quiet" id="exportCurrent" '+(!steps.length?'disabled':'')+'>현재 설계도 내보내기</button><button class="quiet" id="exportDesigns">전체 백업</button><button class="quiet" data-close>닫기</button></div>');
     $('dialogBody').querySelectorAll('[data-load]').forEach(b=>b.onclick=()=>{const design=storage.saved[Number(b.dataset.load)];if(design)replaceWork(()=>{loadDesign(design);closeDrawer('toolDrawer',false);});});
-    $('dialogBody').querySelectorAll('[data-delete-design]').forEach(b=>b.onclick=()=>{storage.saved.splice(Number(b.dataset.deleteDesign),1);saveLocal();showSaved();});
+    $('dialogBody').querySelectorAll('[data-delete-design]').forEach(b=>b.onclick=()=>{if(ordinary)return;storage.saved.splice(Number(b.dataset.deleteDesign),1);saveLocal();showSaved();});
     $('importDesign').onclick=()=>{$('importPicker').value='';$('importPicker').click();};
     $('exportCurrent').onclick=()=>download(new Blob([WCDesigns.exportDesigns([currentDesign()])],{type:'application/json'}),'workcraft-design-v4.json');
     $('exportDesigns').onclick=()=>download(new Blob([WCDesigns.exportDesigns(storage.saved)],{type:'application/json'}),'workcraft-designs-v4.json');
@@ -2148,10 +2174,49 @@
   });
   $('filePicker').onchange=e=>{const file=e.target.files[0];e.target.value='';if(file)return attachFile(fileTarget,file);};
   $('refPicker').onchange=e=>{const file=e.target.files[0];e.target.value='';if(file)return attachReference(referenceTarget,file);};
+  function importLessonDesigns(imported) {
+    const previous=storage.saved;
+    if(previous.length+imported.length>40){
+      dialog('<h2 id="dialogTitle">가져오기를 취소했습니다</h2><p>보관함은 최대 40개입니다. 남은 자리 '+(40-previous.length)+'개에 맞춰 JSON을 선택하세요. 기존 설계도는 그대로입니다.</p><button class="quiet" data-close>닫기</button>');
+      return;
+    }
+    const names=new Set(previous.map(d=>d.name)),changes=[];
+    const entries=imported.map(entry=>{
+      let name=entry.name;
+      for(let i=1;names.has(name);i++){
+        const suffix=' (학습 '+i+')';
+        name=entry.name.slice(0,80-suffix.length).trimEnd()+suffix;
+      }
+      names.add(name);
+      if(name!==entry.name)changes.push('<li>'+esc(entry.name)+' → '+esc(name)+'</li>');
+      return {...entry,name};
+    });
+    function commit(){
+      if(!ordinary||running||storage.saved!==previous)return;
+      const candidate=[...entries,...previous];
+      if(!saveLocal(candidate)){
+        dialog('<h2 id="dialogTitle">가져오기에 실패했습니다</h2><p>설계도 보관함은 변경되지 않았습니다. 저장 공간을 확인한 뒤 다시 시도하세요.</p><button class="quiet" data-close>닫기</button>');
+        return;
+      }
+      storage.saved=candidate;
+      showSaved();toast(entries.length+'개 설계도를 가져왔습니다.');
+    }
+    if(!changes.length)return commit();
+    dialog('<h2 id="dialogTitle">같은 이름의 설계도가 있습니다</h2><p>기존 설계도를 유지하고 새 이름으로 가져올까요?</p><ul>'+changes.join('')+'</ul>'+
+      '<div class="close-row"><button class="quiet" data-close autofocus>가져오기 취소</button><button class="primary" id="importCopies">새 이름으로 가져오기</button></div>');
+    $('importCopies').onclick=commit;
+  }
   $('importPicker').onchange=async e=>{
-    const file=e.target.files[0];if(!file||running)return;
-    try{if(file.size>2000000)throw Error('설계도 파일은 최대 2MB입니다.');const imported=WCDesigns.importDesigns(await file.text());storage.saved=[...imported,...storage.saved].filter((d,i,a)=>a.findIndex(x=>x.name===d.name)===i).slice(0,40);saveLocal();showSaved();toast(imported.length+'개 설계도를 가져왔습니다.');}
-    catch(err){toast(err.message);}
+    const file=e.target.files[0],session=ordinary,work=workId;
+    if(!file||running)return;
+    try{
+      if(file.size>2000000)throw Error('설계도 파일은 최대 2MB입니다.');
+      const imported=WCDesigns.importDesigns(await file.text());
+      if(session!==ordinary||work!==workId||running)return toast('작업이 바뀌어 가져오기를 취소했습니다.');
+      if(ordinary)return importLessonDesigns(imported);
+      storage.saved=[...imported,...storage.saved].filter((d,i,a)=>a.findIndex(x=>x.name===d.name)===i).slice(0,40);
+      saveLocal();showSaved();toast(imported.length+'개 설계도를 가져왔습니다.');
+    }catch(err){toast(err.message);}
   };
   function dragStart(e) {
     if(running||e.target.closest('input,textarea,select'))return;
@@ -2203,7 +2268,46 @@
   $('saveBtn').onclick=saveDesign;$('savedBtn').onclick=showSaved;$('settingsBtn').onclick=showSettings;$('helpBtn').onclick=showHelp;$('validity').onclick=showValidation;
   if($('canvasViewBtn'))$('canvasViewBtn').onclick=()=>setView('canvas');if($('listViewBtn'))$('listViewBtn').onclick=()=>setView('list');
   window.addEventListener('beforeunload',()=>{if(persistTimer)saveLocal();releasePreview();releaseSourcePreview();abortSourceReads();WCSources.clearCache();controller?.abort();packageController?.abort();cancelResultDownloads();for(const url of downloadURLs.keys())releaseDownload(url);});
+  // Keep the original live objects (including File handles, results and undo history) in this tab.
+  function changeLesson(recipe){
+    if(!ordinary){
+      saveLocal();
+      ordinary={design:WCDesigns.sanitizeDesign(currentDesign()),viewMode,steps,title,selected,target,filter,compatibleOnly,
+        activeRecipe,sampleKey,sketchbook,pendingCanvasPoint,currentResult,view,logs,vault,executions,runText,
+        workId,redoStack,runRecords,currentRun,files,fileRecords,referenceRecords,referenceLoads,undoStack,
+        search:$('cardSearch').value};
+    }
+    closeDrawer('toolDrawer',false);closeDrawer('workspaceDrawer',false);closeCardMenu();
+    board?.destroy();board=null;
+    steps=[];files=new Map();fileRecords=new Map();referenceRecords=new Map();referenceLoads=new Map();
+    vault=[];runRecords=[];undoStack=[];redoStack=[];filter='전체';compatibleOnly=false;
+    $('cardSearch').value='';$('compatibleOnly').checked=false;view='result';
+    viewMode='canvas';
+    if(recipe==='editable')loadDesign({name:'문서 정리 연습',steps:['in_keyboard','out_txt']},true);
+    else if(recipe)loadRecipe(recipe,true);
+    else newPipeline(true);
+    undoStack=[];redoStack=[];updateHistoryButtons();
+  }
+  function endLesson(restore){
+    closeDrawer('toolDrawer',false);closeDrawer('workspaceDrawer',false);closeCardMenu();
+    if(restore){
+      board?.destroy();board=null;releasePreview();
+      ({viewMode,steps,title,selected,target,filter,compatibleOnly,activeRecipe,sampleKey,sketchbook,pendingCanvasPoint,
+        currentResult,view,logs,vault,executions,runText,workId,redoStack,runRecords,currentRun,
+        files,fileRecords,referenceRecords,referenceLoads,undoStack}=ordinary);
+      $('cardSearch').value=ordinary.search;$('compatibleOnly').checked=compatibleOnly;
+      autoFit=false;
+    }
+    ordinary=null;renderAll();saveLocal();$('tutorialBtn').focus({preventScroll:true});
+  }
   initializeStudio();
+  lessonUI=window.WCTutorial({
+    changeLesson,endLesson,dialog,closeDialog,saveDesign,showSettings,toast,
+    blocked:()=>running||hasPendingSources()||testController||packageController||resultDownloads.size||board?.gesture,
+    read:()=>({steps,nodes:allNodes(),running,currentRun,pendingApproval,inputFlow,outputFlow,activeRecipe,workId,
+      pending:board?.pending,selected,runText,shape:()=>JSON.stringify(WCDesigns.sanitizeDesign(currentDesign()).steps),valid:()=>!structureIssues().length,
+      focus:id=>innerWidth>=1120&&steps.length<=3?board?.fit():board?.focus([id]),ready:()=>{try{checkLLMConnection(settings);return true;}catch{return false;}}})
+  });
   // Previous v2 designs migrate once; their original storage remains untouched.
   const loaded=readJSON(STATE_KEY)||readJSON('workcraft.pipeline.v2');
   try {

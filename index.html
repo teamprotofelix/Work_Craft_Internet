@@ -12,6 +12,7 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="apple-touch-icon" href="./assets/icons/apple-touch-icon.png">
   <link rel="stylesheet" href="studio.css">
+  <link rel="stylesheet" href="tutorial.css">
 </head>
 <body>
 <div id="studioRoot">
@@ -34,6 +35,7 @@
     <nav class="sketchbook-tools" aria-label="스케치북 보관함">
       <button id="toolsBtn" type="button" data-library-tab="cards" aria-label="카드 보관함" aria-controls="toolDrawer" aria-expanded="false"><span class="studio-sprite sprite-library" aria-hidden="true"></span><span>카드</span></button>
       <button id="designsBtn" type="button" data-library-tab="designs" aria-label="설계도 보관함" aria-controls="toolDrawer" aria-expanded="false"><img src="assets/blueprint.webp" width="34" height="34" alt=""><span>설계도</span></button>
+      <button id="tutorialBtn" type="button" data-library-tab="tutorial" aria-controls="toolDrawer" aria-expanded="false" aria-label="튜토리얼 보관함"><img src="assets/robot-happy.webp" width="34" height="34" alt=""><span>튜토리얼</span></button>
     </nav>
 <div id="track" class="track" aria-label="파이프라인 스케치북"></div><div class="work-notices">
   <div id="saveState" hidden><span role="alert">저장하지 못했어요.</span><button class="quiet" id="rescueDesign">설계도 내보내기</button></div>
@@ -44,6 +46,7 @@
       <button data-tool-tab="cards" class="quiet">카드</button><button data-tool-tab="designs" class="quiet">설계도</button><button data-tool-tab="menu" class="quiet">메뉴</button>
     </div><button data-close-drawer="toolDrawer" class="quiet" aria-label="도구 닫기">×</button></header>
     <div data-tool-pane="cards">    <section class="library panel" aria-labelledby="libraryTitle"><div class="sectionline"><h2 id="libraryTitle">카드 보관함</h2><span id="libCount" class="counter"></span></div><label class="sr-only" for="cardSearch">카드 검색</label><input id="cardSearch" type="search" placeholder="번역, PDF, 분기…" autocomplete="off"><div id="filters" class="filters" aria-label="카드 분류"></div><p class="muted small" id="libraryHint">카드를 누르거나 스케치북으로 끌어 놓으세요.</p><div id="cardList" class="card-list"></div></section></div>
+    <section id="lessons" data-tool-pane="tutorial" hidden aria-label="튜토리얼 목록"></section>
     <div data-tool-pane="designs" hidden>
       <section class="recipes" aria-labelledby="designLibraryTitle">
         <div class="recipe-heading"><h2 id="designLibraryTitle">설계도 보관함</h2><button id="savedBtn" class="text-button">나의 설계도 ↗</button></div>
@@ -64,7 +67,7 @@
       <p id="studioVersion" class="muted small"></p>
   <details class="intro-collapsible"><summary>WorkCraft 소개</summary><section class="hero" aria-labelledby="welcomeTitle">
     <div class="hero-copy"><div class="eyebrow">A SPACE FOR YOUR NEXT IDEA</div><h1 id="welcomeTitle">생각을 펼치고, <span>업무를 연결하세요.</span></h1><p>카드를 자유롭게 배치하고 연결해 나만의 작업 흐름을 만드세요.</p></div>
-    <div class="hero-art"><span class="hero-art-copy"><strong>당신의 아이디어가<br>하나의 흐름이 되도록.</strong><small>KOBI · WORKFLOW ASSISTANT</small></span><img class="hero-bot" id="heroBot" src="assets/robot-builder.webp" alt="작업 조수 코비"></div>
+    <div class="hero-art"><span class="hero-art-copy"><strong>당신의 아이디어가<br>하나의 흐름이 되도록.</strong><small>QURI · WORKFLOW ASSISTANT</small></span><img class="hero-bot" id="heroBot" src="assets/robot-builder.webp" alt="작업 조수 큐리"></div>
   </section></details></div>
   </aside>
   <aside class="studio-drawer right-drawer" id="workspaceDrawer" aria-label="작업 정보" hidden>
@@ -84,6 +87,8 @@
 </main>
 <section id="cardActionMenu" class="card-action-menu" aria-labelledby="cardActionTitle" hidden></section>
 <div id="toast" popover="manual" role="status" aria-live="polite"></div>
+<aside id="coach" hidden aria-label="큐리 학습 안내"></aside>
+<div id="lessonRing" hidden aria-hidden="true"></div>
 <dialog id="dialog" aria-labelledby="dialogTitle"><div id="dialogBody"></div></dialog>
 <dialog id="inputStudio" class="studio-modal" aria-labelledby="inputStudioTitle">
   <header class="studio-modal-head"><div><h2 id="inputStudioTitle">입력 스튜디오</h2><p id="inputWorkTitle"></p></div><button id="expandInput" class="quiet" aria-pressed="false">전체 화면</button></header>
@@ -104,6 +109,6 @@
 </dialog>
 <input id="filePicker" type="file" hidden><input id="refPicker" type="file" accept=".txt,.md,.csv,.pdf,.hwpx,.docx" hidden><input id="importPicker" type="file" accept=".json,application/json" hidden>
 </div>
-<script src="version.js"></script><script src="quality.js"></script><script src="data.js"></script><script src="pdf.js"></script><script src="documents.js"></script><script src="sources.js"></script><script src="llm.js"></script><script src="engine.js"></script><script src="spatial.js"></script><script src="designs.js"></script><script src="sketchbook.js"></script><script src="work-packages.js"></script><script src="app.js"></script><script src="pwa.js"></script>
+<script src="version.js"></script><script src="quality.js"></script><script src="data.js"></script><script src="pdf.js"></script><script src="documents.js"></script><script src="sources.js"></script><script src="llm.js"></script><script src="engine.js"></script><script src="spatial.js"></script><script src="designs.js"></script><script src="sketchbook.js"></script><script src="work-packages.js"></script><script src="tutorial.js"></script><script src="app.js"></script><script src="pwa.js"></script>
 </body>
 </html>
