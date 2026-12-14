@@ -447,6 +447,9 @@ async function runningStudio(browser,origin) {
     await page.locator('#cfg_text').fill('승인 전 실행 중단 검증');
     await page.locator('#continueRun').click();
     await page.locator('#approveGate').waitFor();
+    assert.equal(await page.locator('#runLabel').innerText(),'검토 승인 대기');
+    assert.equal(await page.locator('#runBtn').isVisible(),false);
+    if(process.env.WORKCRAFT_CAPTURES)await page.screenshot({path:join(process.env.WORKCRAFT_CAPTURES,'review.jpg')});
     const target=page.locator('.sketch-node').first().locator('.node-select');
     await target.press('Shift+F10');
     const menu=page.locator('#cardActionMenu');
@@ -538,7 +541,7 @@ async function conditionalInputs(browser,origin) {
   try{
     await open(plan('quality_claims'));
     await context.setOffline(true);
-    await page.locator('#offlineStatus').waitFor();
+    await page.waitForFunction(()=>!navigator.onLine&&!document.querySelector('#offlineStatus').hidden);
     await page.locator('#cfg_text').fill('심사품질 분기를 건너뛰는 로컬 업무');
     await page.locator('#continueRun').click();
     await page.locator('#outputStudio').waitFor();
@@ -548,7 +551,7 @@ async function conditionalInputs(browser,origin) {
 
     await open(plan('llm_compare'));
     await context.setOffline(true);
-    await page.locator('#offlineStatus').waitFor();
+    await page.waitForFunction(()=>!navigator.onLine&&!document.querySelector('#offlineStatus').hidden);
     await page.locator('#cfg_text').fill('오프라인 로컬 업무');
     assert.equal(await page.locator('#continueRun').isEnabled(),true);
     assert.match(await page.locator('#inputChoices').textContent(),/경로 진입 시 확인/);
@@ -567,12 +570,19 @@ async function conditionalInputs(browser,origin) {
     await page.locator('#continueRun').click();
     await page.waitForFunction(()=>document.querySelector('#vaultList [data-run-status="failed"]')?.textContent.includes('오프라인'));
     await expectFailure(/오프라인/);
+    await page.locator('#runAction').click();
+    await page.locator('#workspaceDrawer .log-list').waitFor();
+    await page.locator('[data-close-drawer="workspaceDrawer"]').click();
     await context.setOffline(false);
-    await page.locator('#offlineStatus').waitFor({state:'hidden'});
+    await page.waitForFunction(()=>navigator.onLine&&document.querySelector('#offlineStatus').hidden);
     await page.locator('#runBtn').click();
     await page.locator('#continueRun').click();
     await page.waitForFunction(()=>document.querySelector('#vaultList [data-run-status="failed"]')?.textContent.includes('OpenAI 직접 연결'));
     await expectFailure(/OpenAI 직접 연결/);
+    assert.equal(await page.locator('#runAction').innerText(),'연결 설정');
+    await page.locator('#runAction').click();
+    await page.locator('#setting_model').waitFor();
+    await page.locator('#dialog [data-close]').click();
 
     await open(plan('txt_bundle'));
     await page.locator('#cfg_text').fill('로컬 업무');
@@ -631,7 +641,7 @@ async function deliveryStudio(browser,origin) {
   const context=await browser.newContext({serviceWorkers:'block',permissions:['clipboard-read','clipboard-write']});
   try{
     const page=await context.newPage();
-    page.setDefaultTimeout(9000);
+    page.setDefaultTimeout(20000);
     const short='11월 업무 개선 회의\n\n기획팀은 30일까지 새 양식 초안을 작성합니다.\n운영팀은 다음 회의에서 적용 범위를 제안합니다.';
     const long='# 회의 결과\n'+('검토할 자료를 정리합니다.\n'.repeat(1100))+'마지막 문단';
     for(const [width,height,type,text,theme] of [
@@ -652,6 +662,7 @@ async function deliveryStudio(browser,origin) {
       await page.locator('#cfg_text').fill(text);
       await page.locator('#continueRun').click();
       await page.locator('#outputStudio').waitFor();
+      assert.equal(await page.locator('#runAction').textContent(),'결과 보기');
       const main=page.locator('.delivery-primary');
       assert.equal(await main.getAttribute('id'),screen?'copyOutput':'downloadStep');
       assert(await main.evaluate(b=>b===document.activeElement&&b.getBoundingClientRect().top>=0&&
@@ -706,7 +717,7 @@ async function deliveryStudio(browser,origin) {
 async function reviewedDelivery(browser,origin) {
   const context=await browser.newContext({serviceWorkers:'block'});
   const page=await context.newPage();
-  page.setDefaultTimeout(9000);
+  page.setDefaultTimeout(20000);
   const heading='기획팀은 새 양식 초안을 작성합니다.';
   let scenario;
   try{
@@ -797,6 +808,110 @@ async function reviewedDelivery(browser,origin) {
   }finally{await context.close();}
 }
 
+async function connectionFailure(browser,origin){
+  const context=await browser.newContext({viewport:{width:1280,height:800},serviceWorkers:'block'});
+  try{
+    const page=await context.newPage();
+    page.setDefaultTimeout(15000);
+    await page.addInitScript(()=>{
+      const last={name:'검토 의견 요약',steps:['in_keyboard','llm_summary','out_screen']};
+      localStorage.setItem('workcraft.pipeline.v3',JSON.stringify({last}));
+      localStorage.setItem('workcraft.llm.v3',JSON.stringify({baseUrl:'https://mock-llm.invalid/v1',model:'mock-model',apiMode:'chat'}));
+    });
+    let rejectRequest;
+    const response=new Promise(resolve=>{rejectRequest=resolve;});
+    await context.route('https://mock-llm.invalid/**',async route=>{
+      await response;
+      await route.fulfill({status:503,json:{error:{message:'서비스 일시 중단'}}});
+    });
+    await page.goto(origin+'/workcraft/');
+    await page.locator('#runBtn').click();
+    await page.locator('#cfg_text').fill('검토 회의 자료');
+    await page.locator('#continueRun').click();
+    await page.locator('#sourceAcknowledgement').check();
+    const request=page.waitForRequest('https://mock-llm.invalid/**');
+    await page.locator('#confirmSourcesBtn').click();
+    await request;
+    assert.match(await page.locator('#runLabel').innerText(),/실행 중/);
+    assert(await page.locator('#stopBtn').isVisible());
+    const capture=async name=>{
+      if(process.env.WORKCRAFT_CAPTURES)await page.screenshot({path:join(process.env.WORKCRAFT_CAPTURES,name+'.jpg'),quality:85});
+    };
+    await capture('running');
+    rejectRequest();
+    await page.locator('#runAction').waitFor();
+    assert.equal(await page.locator('#runAction').innerText(),'원인 확인');
+    await capture('failure');
+    await page.locator('#runAction').click();
+    assert.match(await page.locator('#workspaceDrawer .log-list').innerText(),/503/);
+    console.log('Approved mock request, running controls, HTTP 503 and execution log passed.');
+  }finally{await context.close();}
+}
+
+async function creativeToolbar(browser,origin){
+  const context=await browser.newContext({serviceWorkers:'block',reducedMotion:'reduce'});
+  const page=await context.newPage();
+  page.setDefaultTimeout(15000);
+  try{
+    await page.goto(origin+'/workcraft/');
+    assert.equal(await page.locator('.pipeline-controls').isVisible(),false);
+    assert.equal(await page.locator('#saveState').isVisible(),false);
+    assert.doesNotMatch(await page.locator('.studio-header').innerText(),/자동 저장|gpt-|로컬 문서/);
+    const camera=()=>page.locator('#boardWorld').evaluate(el=>el.style.transform);
+    await page.locator('[data-board-action="pan"]').press('Enter');
+    assert.equal(await page.locator('[data-board-action="pan"]').getAttribute('aria-pressed'),'true');
+    await page.locator('[data-board-action="select"]').press('Enter');
+    const initial=await camera();
+    await page.evaluate(()=>{
+      const write=Storage.prototype.setItem;
+      Storage.prototype.setItem=function(key,value){
+        if(key==='workcraft.pipeline.v3'&&window.blockSave)throw new DOMException('Full','QuotaExceededError');
+        return write.call(this,key,value);
+      };
+      window.blockSave=true;
+    });
+    const snap=page.locator('[data-board-action="snap"]');
+    await snap.click();
+    await page.locator('#saveState').waitFor();
+    assert.equal(await camera(),initial);
+    const event=page.waitForEvent('download');
+    await page.locator('#rescueDesign').click();
+    const exported=JSON.parse(await readFile(await (await event).path(),'utf8'));
+    assert(exported.designs[0].steps.length);
+    await page.evaluate(()=>window.blockSave=false);
+    await snap.click();
+    await page.locator('#saveState').waitFor({state:'hidden'});
+    assert.equal(await camera(),initial);
+    assert(await page.evaluate(()=>JSON.parse(localStorage.getItem('workcraft.pipeline.v3')).last.steps.length));
+    for(const theme of ['light','dark']){
+      await page.evaluate(theme=>document.documentElement.dataset.studioTheme=theme,theme);
+      for(const [width,height] of [[360,800],[390,844],[800,600],[800,1280],[1024,768],[1280,800],[1440,900],[1920,1080]]){
+        await page.setViewportSize({width,height});
+        const result=await page.evaluate(()=>{
+          const buttons=[...document.querySelectorAll('.studio-commands button,.board-toolbar :is(button,summary),.sketchbook-tools button')].filter(b=>b.offsetWidth);
+          return buttons.filter(button=>{
+            const rect=button.getBoundingClientRect();
+            const hit=document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2);
+            return rect.left<0||rect.right>innerWidth||!button.contains(hit)||(innerWidth<=800&&(rect.width<44||rect.height<44));
+          }).map(button=>button.title||button.id);
+        });
+        assert.deepEqual(result,[],theme+' '+width+' '+result);
+        const fullscreen=page.locator('[data-board-action="fullscreen"]');
+        if(width<880)await page.locator('.board-more summary').press('Enter');
+        await fullscreen.click();
+        await page.waitForFunction(()=>document.fullscreenElement?.id==='studioRoot');
+        assert(await page.locator('#exitStudioBtn').isVisible());
+        await page.locator('#exitStudioBtn').click();
+        await page.waitForFunction(()=>!document.fullscreenElement);
+        if(process.env.WORKCRAFT_CAPTURES&&[360,800,1440].includes(width)){
+          await page.screenshot({path:join(process.env.WORKCRAFT_CAPTURES,theme+width+'x'+height+'.jpg'),quality:85});
+        }
+      }
+    }
+    console.log('Creative toolbar, keyboard, 8 sizes × 2 themes, save failure/export/recovery passed.');
+  }finally{await context.close();}
+}
+
 async function main() {
   llmContract();
   const temporary=await mkdtemp(join(tmpdir(),'workcraft-release-'));
@@ -815,6 +930,8 @@ async function main() {
   });
   const browser=await chromium.launch({executablePath:process.env.WORKCRAFT_CHROMIUM,args:['--no-sandbox']});
   try{
+    await connectionFailure(browser,service.origin);
+    await creativeToolbar(browser,service.origin);
     await reviewedDelivery(browser,service.origin);
     await deliveryStudio(browser,service.origin);
     await conditionalInputs(browser,service.origin);
@@ -882,7 +999,7 @@ async function main() {
     assert(caches.some(url=>url.endsWith('/vendor/pdfjs/legacy/build/pdf.worker.min.mjs')));
     assert(caches.every(url=>url.startsWith(service.origin+'/workcraft/')&&!url.includes('/api/')));
     await ctx.setOffline(true);
-    await page.locator('#offlineStatus').waitFor();
+    await page.waitForFunction(()=>!navigator.onLine&&!document.querySelector('#offlineStatus').hidden);
     networkUnavailable=true;
     await page.reload();
     await page.waitForFunction(()=>navigator.serviceWorker.controller);

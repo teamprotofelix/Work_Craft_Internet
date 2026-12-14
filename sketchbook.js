@@ -4,7 +4,7 @@
   const S = root.WCSpatial;
   const esc = v => String(v ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const clamp = (v,a,b) => Math.max(a,Math.min(b,v));
-  const statusNames = {idle:'대기',running:'실행 중',done:'완료',waiting:'검토 대기',skipped:'건너뜀',error:'실패',partial:'부분 결과',stopped:'중단'};
+  const statusNames = {idle:'',running:'실행 중',done:'완료',waiting:'검토 대기',skipped:'건너뜀',error:'실패',partial:'부분 결과',stopped:'중단'};
   class Board {
     constructor(options) {
       this.el=options.container;this.callbacks=options;this.mode='select';this.selectedIds=new Set();this.pending=null;this.gesture=null;this.space=false;this.touches=new Map();this.tourIndex=-1;this.listeners=[];this.cameraTarget=null;this.lastSize=null;this.resizePending=false;this.cancelledClicks=new Map();this.lastPointerUp=null;this.cameraFrame=0;
@@ -15,29 +15,31 @@
       this.el.innerHTML=`<div class="sketchbook">
         <div class="board-toolbar" role="group" aria-label="스케치북 도구">
           <div class="board-tool-group" role="group" aria-label="조작 모드">
-            <button data-board-action="select" class="active" aria-pressed="true" aria-label="선택" title="선택 · V"><span aria-hidden="true">↖</span><span class="board-label">선택</span></button>
-            <button data-board-action="pan" aria-pressed="false" aria-label="이동" title="화면 이동 · H 또는 Space + 드래그"><span aria-hidden="true">✥</span><span class="board-label">이동</span></button>
+            <button data-board-action="select" class="active" aria-pressed="true" aria-label="선택" title="선택 · V"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3l15 10-7 1-4 7Z"/></svg><span class="board-label">선택</span></button>
+            <button data-board-action="pan" aria-pressed="false" aria-label="이동" title="화면 이동 · H 또는 Space + 드래그"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M7 12V6a1.5 1.5 0 013 0v5-7a1.5 1.5 0 013 0v7-6a1.5 1.5 0 013 0v7-4a1.5 1.5 0 013 0v7a7 7 0 01-13 3l-3-5q0-3 3-1l2 2"/></svg><span class="board-label">이동</span></button>
           </div>
           <div class="board-tool-group board-view-tools" role="group" aria-label="배율과 보기">
-            <button data-board-action="zoom-out" aria-label="축소" title="축소">−</button>
+            <button data-board-action="zoom-out" aria-label="축소" title="축소"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/></svg></button>
             <button data-board-action="reset-zoom" id="boardZoom" title="100% 배율로 보기">100%</button>
-            <button data-board-action="zoom-in" aria-label="확대" title="확대">＋</button>
-            <button data-board-action="fit" aria-label="전체 보기" title="전체 흐름 맞춤 · 0"><span aria-hidden="true">⛶</span><span class="board-label">전체 보기</span></button>
+            <button data-board-action="zoom-in" aria-label="확대" title="확대"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M12 5v14"/></svg></button>
+            <button data-board-action="fit" aria-label="전체 보기" title="전체 흐름 맞춤 · 0"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9V4h5m8 0h5v5m0 6v5h-5m-8 0H3v-5M7 9h10v6H7Z"/></svg><span class="board-label">전체 보기</span></button>
           </div>
           <details class="board-more">
             <summary aria-label="스케치북 도구 더보기" title="스케치북 도구 더보기">⋯</summary>
             <div class="board-more-tools">
               <div class="board-tool-group" role="group" aria-label="배치">
-                <button data-board-action="add-frame" title="선택한 카드를 둘러싼 작업 영역 만들기">▣ 영역</button>
-                <button data-board-action="arrange" title="실행 순서에 따라 카드를 다시 정렬">자동 배치</button>
-                <button data-board-action="snap" aria-pressed="true" title="20 단위 격자에 맞추기">⌗ 격자</button>
+                <button data-board-action="add-frame" title="선택한 카드를 둘러싼 작업 영역 만들기" aria-label="영역"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2v20M18 2v20M2 6h20M2 18h20M9 10h6v4H9Z"/></svg><span class="board-label">영역</span></button>
+                <button data-board-action="arrange" title="실행 순서에 따라 카드를 다시 정렬" aria-label="자동 배치"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h6v5H9ZM3 16h6v5H3Zm12 0h6v5h-6ZM12 8v4M6 16v-4h12v4"/></svg><span class="board-label">자동 배치</span></button>
+                <button data-board-action="snap" aria-pressed="true" title="20 단위 격자에 맞추기" aria-label="격자 맞춤"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3h6v6H3Zm12 0h6v6h-6ZM3 15h6v6H3Zm9-3 9 3-4 2-2 4Z"/></svg><span class="board-label">격자 맞춤</span></button>
+                <button data-board-action="focus" title="선택 카드로 이동 · F" aria-label="선택 보기"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v5m0 10v5M2 12h5m10 0h5M4 12a8 8 0 1016 0 8 8 0 10-16 0M11 12h2"/></svg><span class="board-label">선택 보기</span></button>
               </div>
-              <div class="board-tool-group" role="group" aria-label="보기와 편집 이력">
-                <button data-board-action="focus" title="선택 카드로 이동 · F">선택 보기</button>
-                <button data-board-action="toggle-minimap" aria-controls="boardMinimap" aria-expanded="false">미니맵</button>
-                <button id="undoBtn" data-board-action="undo" aria-label="되돌리기" title="되돌리기">↶</button>
-                <button id="redoBtn" data-board-action="redo" aria-label="다시 실행" title="다시 실행">↷</button>
-                <button data-board-action="fullscreen" class="board-expand" title="스케치북을 화면 전체로 보기" aria-label="스케치북 전체 화면">⤢</button>
+              <div class="board-tool-group" role="group" aria-label="편집 이력">
+                <button id="undoBtn" data-board-action="undo" aria-label="되돌리기" title="되돌리기"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l-6 6 6 6M3 11h10q8 0 8 8"/></svg></button>
+                <button id="redoBtn" data-board-action="redo" aria-label="다시 적용" title="다시 적용"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l6 6-6 6m6-6H11q-8 0-8 8"/></svg></button>
+              </div>
+              <div class="board-tool-group" role="group" aria-label="작업 공간">
+                <button data-board-action="toggle-minimap" aria-controls="boardMinimap" aria-expanded="false" aria-label="미니맵" title="미니맵"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M2 5l7-2 6 3 7-2v15l-7 2-6-3-7 2ZM9 3v15m6-12v15"/></svg><span class="board-label">미니맵</span></button>
+                <button data-board-action="fullscreen" class="board-expand" title="스케치북을 화면 전체로 보기" aria-label="스케치북 전체 화면"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></svg></button>
               </div>
             </div>
           </details>
@@ -50,7 +52,7 @@
         '<div class="board-marquee" hidden></div></div>'+
         '<button class="board-minimap" id="boardMinimap" hidden title="미니맵에서 이동할 위치를 누르세요" aria-label="미니맵 · 전체 흐름 중앙으로 이동"><span>미니맵</span><svg viewBox="0 0 172 96" aria-hidden="true"></svg></button></div>'+
 
-        '<div class="board-navigation"><div class="board-frames-nav" aria-label="작업 영역 바로가기"></div><div class="board-tour"><button data-board-action="tour-prev" aria-label="이전 카드로 이동">‹</button><span id="boardTourLabel">단계 둘러보기</span><button data-board-action="tour-next" aria-label="다음 카드로 이동">›</button></div></div>'+
+        '<div class="board-navigation"><div class="board-frames-nav" aria-label="작업 영역 바로가기"></div><div class="board-tour"><button data-board-action="tour-prev" aria-label="이전 카드로 이동">‹</button><span id="boardTourLabel"></span><button data-board-action="tour-next" aria-label="다음 카드로 이동">›</button></div></div>'+
         '<div id="boardHelp" class="board-help">드래그로 배치 · 휠로 확대 · Space + 드래그로 이동 · 연결점 클릭으로 순서 변경</div><div class="sr-only board-announcement" aria-live="polite"></div></div>';
       this.viewport=this.el.querySelector('#boardViewport');this.world=this.el.querySelector('#boardWorld');
       const more=this.el.querySelector('.board-more'),compact=root.matchMedia('(width < 880px)');

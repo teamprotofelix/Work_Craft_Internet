@@ -188,11 +188,11 @@
     try {
       localStorage.setItem(STATE_KEY,JSON.stringify({saved:storage.saved.map(WCDesigns.sanitizeDesign),count:storage.count,allowNet:storage.allowNet,
         last:WCDesigns.sanitizeDesign(currentDesign())}));
-      $('saveState').textContent='설계도 자동 저장됨';
+      $('saveState').hidden=true;
       return true;
-    } catch { $('saveState').textContent='저장 실패';toast('브라우저 저장이 어렵습니다. 나의 설계도에서 JSON으로 내보내세요.');return false; }
+    } catch { $('saveState').hidden=false;return false; }
   }
-  function scheduleSave() {$('saveState').textContent='저장 중';clearTimeout(persistTimer);persistTimer=setTimeout(saveLocal,250);}
+  function scheduleSave() {clearTimeout(persistTimer);persistTimer=setTimeout(saveLocal,250);}
   function saveSettings(next) {
     settings=WCLLM.normalizeSettings(next);
     const publicSettings={...settings,apiKey:''};
@@ -462,8 +462,6 @@
   }
   function closeDialog(){releaseDialog();if($('dialog').open)$('dialog').close();}
   function renderHeader() {
-    const llm=allNodes().some(n=>byId[n.card].llm);
-    $('connectionBadge').textContent=llm?(navigator.onLine?'AI · '+settings.model:'AI 연결 오프라인'):'로컬 문서 작업';
     $('heroBot').src='assets/'+(running?'robot-work':runText==='실행 완료'?'robot-happy':'robot-builder')+'.webp';
   }
   function renderRecipes() {
@@ -634,8 +632,29 @@
     if($('runLabel').textContent!==runText)$('runLabel').textContent=runText;
     const count=trace?.completed||0,total=trace?.total;
     const value=record?WCEngine.executionProgress(trace):0;
-    $('progressText').textContent=record?count+(total===null||total===undefined?'':' / '+total)+'개 동작 완료'+(value===null?' · 전체 비율 표시 안 함':''):executions+'개 동작 처리';
+    const controls=document.querySelector('.pipeline-controls');
+    controls.hidden=!record;
+    const action=$('runAction');
+    action.hidden=running||!record;
+    const hasResults=record&&vault.some(item=>item.r.runId===record.runId);
+    const setup=['API_KEY','DIRECT_CONSENT'].includes(record?.errorCode);
+    if(!action.hidden){
+      if(setup)action.textContent='연결 설정';
+      else if(record.status==='failed')action.textContent='원인 확인';
+      else action.textContent=hasResults?'결과 보기':'실행 기록';
+      action.onclick=()=>{
+        if(setup)return showSettings();
+        if(hasResults&&record.status!=='failed')return showOutputStudio(record);
+        openDrawer('work','execution',action);
+        document.querySelector('[data-view="log"]').click();
+        document.querySelector('[data-view="log"]').focus();
+      };
+    }
+    if(setup)$('runLabel').textContent='AI 연결 설정이 필요해요';
+    if(record?.errorCode==='OFFLINE')$('runLabel').textContent='인터넷 연결을 확인해 주세요';
+    $('progressText').textContent=running?count+(total==null?'':' / '+total)+'개 동작 완료':'';
     const progress=document.querySelector('.progress');
+    progress.hidden=!running||value===null;
     if(value===null)progress.removeAttribute('aria-valuenow');
     else if(progress.getAttribute('aria-valuenow')!==String(value))progress.setAttribute('aria-valuenow',String(value));
     progress.setAttribute('aria-valuetext',runText+' · '+$('progressText').textContent);
@@ -684,6 +703,7 @@
     // Missing-but-not-loading inputs open actionable preflight instead of a failed run.
     $('runBtn').disabled=running;$('stopBtn').disabled=!running&&!hasPendingSources();
     $('stopBtn').hidden=$('stopBtn').disabled;
+    $('runBtn').hidden=!$('stopBtn').hidden;
     $('openCardSettings').disabled=$('editSelectedBtn').disabled=$('cardMenuBtn').disabled=!findNode(selected);
     ['newBtn','newMenuBtn','saveBtn','saveMenuBtn','saveDesignBtn','importDesignBtn','settingsBtn'].forEach(id=>{$(id).disabled=running;});
     $('exportWorkBtn').disabled=running||!steps.length;
@@ -1457,6 +1477,7 @@
     const button=$('track').querySelector('[data-board-action="fullscreen"]');
     button?.setAttribute('aria-label',expanded?'전체 화면 종료':'스케치북 전체 화면');
     button?.setAttribute('aria-pressed',String(expanded));
+    if(button)button.title=button.getAttribute('aria-label');
     if(restore)(button?.getClientRects().length?button:$('workshop')).focus({preventScroll:true});
   }
   async function toggleStudioFullscreen() {
@@ -1754,7 +1775,7 @@
     enablePaletteDrag();
     applyTheme();media.addEventListener?.('change',applyTheme);
     $('themeChoice').onchange=savePreferences;$('autoCloseDrawer').onchange=savePreferences;
-    $('studioVersion').textContent='WorkCraft '+WORKCRAFT_VERSION+' · Interactive Sketchbook';
+    $('studioVersion').textContent='WorkCraft '+WORKCRAFT_VERSION+' · Creative Toolbar & Calm Workspace';
     document.querySelectorAll('[data-library-tab]').forEach(button=>button.onclick=()=>{
       const tab=button.dataset.libraryTab;
       if(button.getAttribute('aria-expanded')==='true')return closeDrawer('toolDrawer');
@@ -1795,6 +1816,7 @@
     $('saveMenuBtn').onclick=saveDesign;
     $('saveDesignBtn').onclick=saveDesign;
     $('importDesignBtn').onclick=()=>{if(running)return;$('importPicker').value='';$('importPicker').click();};
+    $('rescueDesign').onclick=()=>$('exportDesignsBtn').click();
     $('exportDesignsBtn').onclick=()=>download(new Blob([WCDesigns.exportDesigns(steps.length?[currentDesign()]:storage.saved)],{type:'application/json'}),steps.length?'workcraft-design-v4.json':'workcraft-designs-v4.json');
     $('editSelectedBtn').onclick=()=>selected&&openCard(selected);
     $('cardMenuBtn').onclick=e=>selected&&showCardMenu(selected,e.currentTarget);
@@ -1984,7 +2006,7 @@
   function saveDesign() {
     if(running||!steps.length)return;
     dialog('<h2 id="dialogTitle">나의 설계도로 저장</h2><p>카드 위치·화면 배율·영역 이름·분기·반복 설정과 업무 지시문을 이 브라우저에 보관합니다. 입력한 원문, 참조 문서, 파일, 결과, API 키는 설계도에 포함되지 않습니다.</p><label for="designName">설계도 이름</label><input id="designName" maxlength="80" value="'+esc(title)+'"><div class="close-row"><button class="quiet" data-close>취소</button><button class="primary" id="confirmSave">저장</button></div>');
-    $('confirmSave').onclick=()=>{try{const entry=WCDesigns.sanitizeDesign(currentDesign($('designName').value||'나의 설계도'));storage.saved=storage.saved.filter(d=>d.name!==entry.name);storage.saved.unshift(entry);storage.saved=storage.saved.slice(0,40);title=entry.name;saveLocal();closeDialog();renderTrack();toast('설계도를 저장했습니다.');}catch(e){toast(e.message);}};
+    $('confirmSave').onclick=()=>{try{const entry=WCDesigns.sanitizeDesign(currentDesign($('designName').value||'나의 설계도'));storage.saved=storage.saved.filter(d=>d.name!==entry.name);storage.saved.unshift(entry);storage.saved=storage.saved.slice(0,40);title=entry.name;const saved=saveLocal();closeDialog();renderTrack();if(saved)toast('설계도를 저장했습니다.');}catch(e){toast(e.message);}};
   }
   function showSaved() {
     dialog('<h2 id="dialogTitle">나의 설계도</h2><p>설계도는 현재 브라우저에 저장됩니다. JSON으로 내보내면 다른 PC에서도 사용할 수 있습니다. 기존 v2/v3 설계도도 가져올 수 있습니다.</p>'+
