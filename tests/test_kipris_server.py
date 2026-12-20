@@ -18,6 +18,14 @@ class RelayTest(unittest.TestCase):
                 server.target(url, True, "key")
         self.assertEqual(server.target("https://plus.kipris.or.kr/pdf?x=1", True, "key"), "/pdf?x=1")
 
+    def test_reference_lookup(self):
+        for path, field in server.LOOKUPS.items():
+            url = "https://" + server.HOST + path + "?" + field + "=1020230010262&docsStart=1"
+            self.assertIn("accessKey=fixture", server.target(url, False, "fixture"))
+            for extra in ("&accessKey=other", "&docsStart=2", "&other=1"):
+                with self.assertRaises(ValueError):
+                    server.target(url + extra, False, "fixture")
+
     def test_loopback(self):
         with server.ThreadingHTTPServer(("127.0.0.1", 0), server.Handler) as httpd:
             httpd.key = "fake-key"

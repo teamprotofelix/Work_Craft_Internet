@@ -2,7 +2,7 @@
 (function(root) {
   'use strict';
   const WC = root.WC || (typeof require === 'function' ? require('./data.js') : null);
-  const stringFields = new Set(['targetLanguage','tone','instruction','template','mode','operator','value','separator','delimiter','sampleKey','sourceMode','documentLabel','documentDate','documentStage','referenceLabel','referenceDate']);
+  const stringFields = new Set(['variableName','sheetName','columns','targetLanguage','tone','instruction','template','mode','operator','value','separator','delimiter','sampleKey','sourceMode','documentLabel','documentDate','documentStage','referenceLabel','referenceDate']);
   const numberFields = new Set(['count','maxItems','maxTokens']);
   function sanitizeNodes(nodes, options = {}) {
     let count = 0;

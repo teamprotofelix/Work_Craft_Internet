@@ -35,9 +35,9 @@
   let workId=0,workSerial=0,packageController=null;
   let redoStack=[],inputFlow=null,outputFlow=null,drawerTrigger=null,geometryBefore=null;
   let cardActions=null,fullscreenPending=false;
-  const referenceCards=new Set(['txt_bundle','llm_compare','compare','llm_review']);
+  const referenceCards=new Set(['claim_chart','claim_diff','txt_bundle','llm_compare','compare','llm_review']);
   const isReferenceCard=n=>byId[n.card].cat==='심사품질'||referenceCards.has(n.card);
-  const referenceRequired=n=>['txt_bundle','llm_compare','compare'].includes(n.card);
+  const referenceRequired=n=>['claim_chart','claim_diff','txt_bundle','llm_compare','compare'].includes(n.card);
   const runNames={preparing:'실행 준비',running:'실행 중','waiting-review':'검토 대기',completed:'실행 완료',partial:'부분 결과',failed:'실행 실패',cancelled:'실행 중단'};
   let runRecords=[],currentRun=null,executionClock=null;
   const executionNames={started:'실행 중','waiting-review':'검토 대기',completed:'완료',partial:'부분 결과',failed:'실패',cancelled:'중단',skipped:'건너뜀'};
@@ -48,7 +48,7 @@
   const sourceOptions = () => ({sampleKey,hasFile:id=>files.has(id)});
   const isPractice = () => WC.isPracticeSources(steps,sourceOptions());
   const currentDesign = (name=title) => ({name,steps,sample:sampleKey,sketchbook,sourceContext:'work'});
-  const suffix = {text:'txt',pdf:'pdf',hwpx:'hwpx',docx:'docx',csv:'csv'};
+  const suffix = {zip:'zip',xlsx:'xlsx',text:'txt',pdf:'pdf',hwpx:'hwpx',docx:'docx',csv:'csv'};
   const sourceStates={selected:'파일 선택됨 · 읽기 필요',checking:'검사 중 · 내용 읽는 중',ready:'내용 준비', 'review-required':'확인 필요',failed:'읽기 실패'};
   const sourceStateLabel=status=>sourceStates[status]||'파일 선택됨';
   const sourceReady=record=>['ready','review-required'].includes(record?.status);
@@ -134,7 +134,7 @@
     try{
       const pages=/\.pdf$/i.test(record.file.name)?parsePages(record.pageText||''):undefined;
       record.options={...record.options,pages};
-      const data=await WCSources.extract(record.file,{...record.options,...(!reference?{type:byId[node.card].output}:{}),allowNet:storage.allowNet,signal});
+      const data=!reference&&node.card==='in_excel'?await WCPatent.excel(record.file,node.config,signal):await WCSources.extract(record.file,{...record.options,...(!reference?{type:byId[node.card].output}:{}),allowNet:storage.allowNet,signal});
       if(!stillCurrent()||running||signal.aborted)return;
       record.data=data;
       let text=data.text;
@@ -754,8 +754,8 @@
     }else if(c.cat==='입력'){
       const selectedFile=files.get(n.id);
       const readiness=inputReadiness(n),sample=WC.sampleForInput(n,sampleKey);
-      extra='<p class="input-readiness" role="status">'+esc(readiness.label)+'</p><div id="fileDropZone" class="file-drop" tabindex="'+(running?-1:0)+'" role="button" aria-disabled="'+running+'" aria-label="'+(selectedFile?'입력 파일 바꾸기':'입력 파일 선택')+'">'+image(c.img)+'<b>'+esc(selectedFile?.name||'파일을 끌어 놓거나 선택하세요')+'</b><small>'+esc(c.output.toUpperCase())+' · '+(['text','csv'].includes(c.output)?'최대 2 MiB · 500,000자':'최대 15 MiB')+'</small></div>'+
-        '<div class="actions"><button id="chooseFile" class="primary" '+(running?'disabled':'')+'>'+(selectedFile?'파일 바꾸기':'파일 선택')+'</button>'+(selectedFile?'<button id="removeInput" class="quiet danger" '+(running?'disabled':'')+'>첨부 지우기</button>':'')+'<button id="sampleInput" class="text-button" '+(running||n.card==='in_docx'?'disabled':'')+'>가상 연습 자료</button></div><p class="help-text">현재 입력: '+esc(selectedFile?.name||sample?.name||'미선택')+'<br>파일 선택과 내용 읽기는 별도입니다. 직접 붙여넣기는 키보드 입력 카드를 사용하세요. 파일 내용은 작업 메모리에만 유지됩니다.</p>'+
+      extra='<p class="input-readiness" role="status">'+esc(readiness.label)+'</p><div id="fileDropZone" class="file-drop" tabindex="'+(running?-1:0)+'" role="button" aria-disabled="'+running+'" aria-label="'+(selectedFile?'입력 파일 바꾸기':'입력 파일 선택')+'">'+image(c.img)+'<b>'+esc(selectedFile?.name||'파일을 끌어 놓거나 선택하세요')+'</b><small>'+esc(n.card==='in_excel'?'XLSX':c.output.toUpperCase())+' · '+(n.card!=='in_excel'&&['text','csv'].includes(c.output)?'최대 2 MiB · 500,000자':'최대 15 MiB')+'</small></div>'+
+        '<div class="actions"><button id="chooseFile" class="primary" '+(running?'disabled':'')+'>'+(selectedFile?'파일 바꾸기':'파일 선택')+'</button>'+(selectedFile?'<button id="removeInput" class="quiet danger" '+(running?'disabled':'')+'>첨부 지우기</button>':'')+'<button id="sampleInput" class="text-button" '+(running||n.card==='in_excel'||n.card==='in_docx'?'disabled':'')+'>가상 연습 자료</button></div><p class="help-text">현재 입력: '+esc(selectedFile?.name||sample?.name||'미선택')+'<br>파일 선택과 내용 읽기는 별도입니다. 직접 붙여넣기는 키보드 입력 카드를 사용하세요. 파일 내용은 작업 메모리에만 유지됩니다.</p>'+
         (sample?'<details><summary>가상 예제 내용 확인 · 실제 문서 아님</summary><pre class="source-text-snippet">'+esc(sample.text.slice(0,40000))+'</pre></details>':'')+sourceControls(fileRecords.get(n.id));
       if(n.card==='in_pdf'){updatePDFReadiness();extra+='<p id="pdfReadiness" class="help-text">'+esc(pdfReadiness?.message||'PDF 처리 환경을 확인합니다.')+'</p>';}
     }
@@ -778,7 +778,7 @@
     }
     if(n.card==='txt_bundle')extra+=field('입력 문서 이름','documentLabel',cfg.documentLabel||'기준 문서',{max:200})+field('입력 문서 기준일 (선택)','documentDate',cfg.documentDate,{date:true})+field('보조 문서 이름','referenceLabel',cfg.referenceLabel||'보조 문서',{max:200})+field('보조 문서 기준일 (선택)','referenceDate',cfg.referenceDate,{date:true});
     if(isReferenceCard(n)){
-      const label=quality?(c.referenceLabel||'보조 원문 자료 (선택)'):n.card==='txt_bundle'?'묶을 보조 원문 (필수)':n.card==='llm_review'?'추가 명세서·설명 (선택)':'대조할 참조 문서 (필수)';
+      const label=n.card==='claim_diff'?'보정 후 청구항 (필수)':quality?(c.referenceLabel||'보조 원문 자료 (선택)'):n.card==='txt_bundle'?'묶을 보조 원문 (필수)':n.card==='llm_review'?'추가 명세서·설명 (선택)':'대조할 참조 문서 (필수)';
       const reference=referenceRecords.get(n.id);
       extra+=field(label,'referenceText',cfg.referenceText,{textarea:true,rows:5,max:1000000,placeholder:c.referenceHint||'참조 문서 내용을 붙여넣거나 파일에서 불러오세요.'})+
         (cfg.referenceSource?'<p id="referenceTextOrigin" class="help-text" aria-live="polite">'+esc(referenceOrigin(cfg.referenceSource))+'</p>':'')+
@@ -814,8 +814,12 @@
       extra+='<p class="help-text">반복 영역의 ＋에 처리 카드를 넣으세요. 파일을 매번 만들려면 반복 안에 출력 카드를 넣습니다.</p>';
     }
     if(n.card==='gate')extra+='<div class="sourcebox">이 단계에서 실행이 멈춥니다. 모니터의 결과를 확인하고 “승인하고 계속”을 누르세요.</div>';
+    if(n.card==='variable')extra+=field('동작','mode',cfg.mode,{select:[['save','저장하고 통과'],['load','저장한 내용으로 교체']]});
+    if(['variable','merge_text'].includes(n.card))extra+=field('변수 이름','variableName',cfg.variableName,{max:50});
+    if(n.card==='in_excel')extra+=field('시트 이름 (비우면 첫 시트)','sheetName',cfg.sheetName,{max:31})+field('열 문자 (예 A,C,D · 비우면 전체)','columns',cfg.columns,{max:500})+'<p>설정을 바꾸면 파일을 다시 선택하세요.</p>';
     if(n.card==='kp_list')extra+=field('원문 상품','product',cfg.product||'choose',{select:[['choose','실행 시 선택'],...Object.entries(WCKipris.labels)]});
-    if(c.cat==='KIPRIS')extra+='<p class="help-text">출원번호 예시 10-2024-0000001 · 키는 실행 시에만 사용합니다. 원문 PDF 받기 뒤에 PDF 출력을 연결하면 파일을 저장할 수 있습니다.</p>';
+    if(n.card==='kp_refs')extra+='<p>국내 공개번호(13자리)·등록번호(9자리)를 확인하고 한 건 또는 전체를 선택하세요. 출원번호와 공개번호는 형식이 같습니다.</p>';
+    else if(c.cat==='KIPRIS')extra+='<p class="help-text">출원번호 예시 10-2024-0000001 · 키는 실행 시에만 사용합니다. 원문 PDF 받기 뒤에 PDF 출력을 연결하면 파일을 저장할 수 있습니다.</p>';
     if(n.card==='pdf_txt')extra+='<p class="help-text">일반 PDF는 함께 제공된 PDF.js 또는 로컬 Poppler로 읽습니다. 쪽별 미검출 범위를 확인하세요. OCR은 지원하지 않습니다.</p>';
     if(['hwpx_txt','docx_txt'].includes(n.card))extra+='<p class="help-text">본문·표의 텍스트를 추출합니다. 그림, 수식, 도형, 주석 및 원본 편집 서식은 그대로 복원되지 않습니다.</p>';
     if(n.card==='txt_hwpx')extra+='<p class="help-text">한글에서 편집할 수 있는 기본 문단형 HWPX를 만듭니다. 원문의 복잡한 서식이나 표 모양을 재현하는 변환은 아닙니다.</p>';
@@ -854,7 +858,7 @@
   }
   function pickFile(n) {
     if(running)return;fileTarget=n.id;
-    const type=byId[n.card].output;$('filePicker').accept={text:'.txt,.md',csv:'.csv',pdf:'.pdf',hwpx:'.hwpx',docx:'.docx'}[type]||'';
+    const type=byId[n.card].output;$('filePicker').accept=n.card==='in_excel'?'.xlsx':{text:'.txt,.md',csv:'.csv',pdf:'.pdf',hwpx:'.hwpx',docx:'.docx'}[type]||'';
     $('filePicker').value='';$('filePicker').click();
   }
   async function attachFile(id,file) {
@@ -2157,6 +2161,7 @@
     const key=e.target.dataset.config;if(!key)return;
     const transitioned=WC.sourceKeys.includes(key)&&transitionFromPractice();
     if(n.card==='branch'&&key==='mode'&&e.target.value==='condition'&&n.branches.length!==2){e.target.value='all';toast('조건 분기를 사용하려면 경로를 두 개로 정리하세요.');return;}
+    if(n.card==='in_excel'&&['sheetName','columns'].includes(key)){cancelSourceRecord(fileRecords.get(n.id));fileRecords.delete(n.id);files.delete(n.id);}
     const oldValue=n.config[key];
     n.config[key]=e.target.type==='checkbox'?e.target.checked:e.target.type==='number'?Number(e.target.value):e.target.value;
     if(typeof n.config[key]==='string'&&sourceBytes()>SOURCE_BYTES){

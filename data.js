@@ -43,6 +43,16 @@ const cards = [
  ['llm_redact','LLM','LLM 개인정보 점검','policy','개인정보 후보와 가림 처리 초안 · 모델에 원문 전송','text','text'],
  ['llm_custom','LLM','LLM 사용자 지시','robot-work','직접 작성한 업무 지시로 텍스트 처리','text','text'],
  ['diagnostic_lookup','명령','진단번호 → 출원번호','csv','진단번호 입력 후 로컬 CSV에서 일치하는 출원번호 찾기','text','text'],
+ ['kp_case','KIPRIS','사건자료 일괄 수집','book','출원번호 → 이력과 통지서·결정서·공보 원문 묶음','text','bundle'],
+ ['kp_refs','KIPRIS','인용문헌 원문 수집','notice','문서에서 국내 공개·등록번호를 찾아 승인 후 공보 수집','text','bundle'],
+ ['out_bundle','출력','사건자료 ZIP 저장','result','수집 원문과 성공·누락 목록을 함께 저장','bundle','end'],
+ ['in_excel','입력','Excel 입력','csv','XLSX 시트 이름과 열 문자 지정 · 탭 구분 텍스트','none','text'],
+ ['out_excel','출력','Excel 출력','csv','탭 구분 표를 필터가 있는 XLSX로 저장','text','end'],
+ ['variable','명령','변수 저장·불러오기','book','이번 실행에서 이름으로 텍스트 보관 또는 복원','text','text'],
+ ['merge_text','명령','결과 합치기','branch','저장한 변수와 현재 결과를 순서대로 합치기','text','text'],
+ ['claim_parts','명령','청구항 구성요소 분해','claims','청구항별 문장과 구분 기호로 구성 후보 분리','text','text'],
+ ['claim_chart','명령','구성요소 대비표','compare','구성별 인용문헌 공통어와 원문 후보 찾기','text','text'],
+ ['claim_diff','명령','보정 전후 비교','compare','보정 전 입력과 보정 후 보조자료를 항 번호별 비교','text','text'],
  ['kp_history','KIPRIS','행정처리 이력','book','출원번호로 발송·접수 문서와 일자 조회','text','text'],
  ['kp_claims','KIPRIS','청구항 조회','claims','공보 서비스의 청구항 텍스트 · 판본 대조 필요','text','text'],
  ['kp_version','KIPRIS','통지 직전 청구항','conveyor','기준일 이전의 신규·수정·삭제 이력으로 판본 복원','text','text'],
@@ -60,6 +70,8 @@ const cards = [
 const byId=Object.assign(Object.create(null),Object.fromEntries(cards.map(c=>[c.id,c])));
 const defaults={
  ...Quality.defaults,
+ variable:{mode:'save',variableName:'원문'},merge_text:{variableName:'원문'},
+ in_excel:{sheetName:'',columns:''},
  in_keyboard:{text:''}, llm_translate:{targetLanguage:'영어'}, llm_polish:{tone:'명확하고 간결한 공문체'},
  llm_custom:{instruction:''}, txt_clean:{removeBlankLines:false},
  txt_bundle:{documentLabel:'기준 문서',documentDate:'',referenceLabel:'보조 문서',referenceDate:'',referenceText:''},
@@ -166,6 +178,14 @@ const qualityRecipes=[
 const recipes=[
  {id:'branch_files',name:'PDF · HWPX 함께 만들기',desc:'키보드 입력 → 2개 분기 → 문서 2종',img:'branch',sample:'meeting',steps:[{card:'in_keyboard',config:{text:samples.meeting.text}},{card:'branch',config:{mode:'all'},branches:[{name:'PDF 문서',steps:['txt_pdf','out_pdf']},{name:'HWPX 문서',steps:['txt_hwpx','out_hwpx']}]}]},
  ...qualityRecipes,
+ {id:'case_files',kp:true,name:'사건자료 일괄 내려받기',desc:'출원번호 → 이력과 원문 수집 → ZIP',img:'book',steps:['in_keyboard','kp_case','out_bundle']},
+ {id:'citation_files',kp:true,name:'인용문헌 공보 내려받기',desc:'통지서 PDF → 국내 번호 확인 → 원문 ZIP',img:'notice',steps:['in_pdf','pdf_txt','kp_refs','out_bundle']},
+ {id:'excel_view',name:'Excel 시트·열 추출',desc:'시트와 열 선택 → 표 확인',img:'csv',steps:['in_excel','out_screen']},
+ {id:'parts_table',name:'청구항 구성 목록',desc:'청구항 원문 → 구성 후보 → Excel',img:'claims',steps:['in_keyboard','claim_parts','out_excel']},
+ {id:'citation_chart',name:'인용문헌 구성대비표',desc:'청구항 입력 + 보조 인용문헌 → 근거 후보 Excel',img:'compare',steps:['in_keyboard','claim_parts','claim_chart','out_excel']},
+ {id:'amendment_table',name:'보정 전후 비교표',desc:'보정 전 입력 + 보정 후 보조자료 → 변경표 Excel',img:'compare',steps:['in_keyboard','claim_diff','out_excel']},
+ {id:'combined_parts',name:'원문과 구성 목록 합치기',desc:'원문 저장 → 구성 분해 → 원문과 함께 출력',img:'book',steps:['in_keyboard','variable','claim_parts','merge_text','out_txt']},
+ {id:'restore_original',name:'구성 검토 후 원문 복원',desc:'원문 저장 → 구성 검토 승인 → 원문 불러오기',img:'review',steps:['in_keyboard','variable','claim_parts','gate',{card:'variable',config:{mode:'load'}},'out_screen']},
  {id:'kp_map',name:'진단번호 변환',desc:'진단번호 입력 → CSV 대조 → 출원번호 확인',img:'csv',steps:['in_keyboard','diagnostic_lookup','out_screen']},
  {id:'kp_history',kp:true,name:'KIPRIS · 사건 이력',desc:'출원번호 → 행정처리 이력 → TXT 저장',img:'book',steps:['in_keyboard','kp_history','out_txt']},
  {id:'kp_pdf',kp:true,name:'KIPRIS · 원문 내려받기',desc:'출원번호 → 상품과 발송 건 선택 → PDF 저장',img:'pdf',steps:['in_keyboard','kp_list','kp_download','out_pdf']},
@@ -203,6 +223,7 @@ function demoOriginal(node){
  return original&&String(Number(cfg.demoNode))===cfg.demoNode&&original.card===node.card?{...defaults[node.card],...original.config}:null;
 }
 function sampleForInput(node,sampleKey){
+ if(node.card==='in_excel')return null;
  const cfg=node.config||{};
  // An actual or missing actual file must never fall back to a remembered example.
  if(cfg.sourceMode!==undefined&&cfg.sourceMode!=='sample')return null;
@@ -277,7 +298,7 @@ function demoSourceErrors(nodes){
  }
  return errors;
 }
-const api={cards,byId,roleLabels,roleModes,samples,recipes,defaults,createNode,cloneNodes,sanitizePosition,sanitizeSketchbook,sourceKeys,sourceNodes,hasQualitySources,hasDemoSources,sampleForInput,isPracticeSources,clearPracticeSources,clearSourceData,demoSourceErrors,format:{kipris:'원문 목록',none:'시작',any:'문서',pdf:'PDF',text:'TXT',csv:'CSV',hwpx:'HWPX',docx:'DOCX',end:'완료'}};
+const api={cards,byId,roleLabels,roleModes,samples,recipes,defaults,createNode,cloneNodes,sanitizePosition,sanitizeSketchbook,sourceKeys,sourceNodes,hasQualitySources,hasDemoSources,sampleForInput,isPracticeSources,clearPracticeSources,clearSourceData,demoSourceErrors,format:{bundle:'사건자료',xlsx:'Excel',zip:'ZIP',kipris:'원문 목록',none:'시작',any:'문서',pdf:'PDF',text:'TXT',csv:'CSV',hwpx:'HWPX',docx:'DOCX',end:'완료'}};
 root.WC=api;
 if(typeof module==='object'&&module.exports)module.exports=api;
 })(typeof window!=='undefined'?window:globalThis);
