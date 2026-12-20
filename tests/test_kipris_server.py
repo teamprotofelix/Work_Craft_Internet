@@ -36,14 +36,14 @@ class RelayTest(unittest.TestCase):
             self.assertEqual(send("/index.html", origin)[0], 200)
             self.assertEqual(send("/scripts/kipris_server.py", origin)[0], 404)
             data = '{"url":"https://plus.kipris.or.kr/pdf","pdf":true}'
-            with patch.object(server.http.client, "HTTPSConnection") as api:
+            with patch.object(server, "build_opener") as api:
                 self.assertEqual(send("/kipris", "https://example.org", data)[0], 403)
                 api.assert_not_called()
                 res = MagicMock(status=302)
-                api.return_value.getresponse.return_value = res
+                api.return_value.open.return_value.__enter__.return_value = res
                 self.assertEqual(send("/kipris", origin, data)[0], 502)
                 res.status = 200
                 res.read.return_value = b"%PDF-1.4"
                 self.assertEqual(send("/kipris", origin, data), (200, b"%PDF-1.4"))
-                api.return_value.request.assert_called_with("GET", "/pdf")
+                api.return_value.open.assert_called_with("https://plus.kipris.or.kr/pdf", timeout=35)
             httpd.shutdown()

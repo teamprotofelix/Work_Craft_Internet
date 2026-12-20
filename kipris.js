@@ -10,7 +10,7 @@ const services={
   op:'IntermediateDocumentOPService/pdfInfoV2',
   re:'IntermediateDocumentREService/pdfInfoV2',
   rg:'IntermediateDocumentRGService/pdfInfoV2',
-  pub:'getPubFullTextInfoSearch',ann:'getAnnFullTextInfoSearch',claims:'patentClaimInfo'
+  pub:'getPubFullTextInfoSearch',ann:'getAnnFullTextInfoSearch',claims:'patUtiModInfoSearchSevice/patentClaimInfo'
 };
 const lists=new WeakMap();
 const relay=()=>location.origin==='http://127.0.0.1:8765';
@@ -47,6 +47,16 @@ function ask(title,description,fields,button,signal){
   };
   add('h2',title);
   add('p',description);
+  if(fields.some(([, ,type])=>type==='password')){
+    const help=add('details','');
+    add('summary','PC 중계로 조회하기 (권장)',help);
+    add('p','직접 조회는 KIPRIS PLUS의 브라우저 접근 허용이 필요하며 네트워크 기록에 키가 보일 수 있습니다. PC 중계는 브라우저에 키를 입력하지 않습니다.',help);
+    add('p','저장소 전체를 내려받아 Python 3.10 이상에서 python scripts/kipris_server.py 를 실행하고 터미널에 키를 입력하세요. 아래 주소에서 설계도를 다시 실행하세요.',help);
+    const link=add('a','PC용 WorkCraft 열기',help);
+    link.href='http://127.0.0.1:8765/index.html';
+    link.target='_blank';
+    link.rel='noopener noreferrer';
+  }
   const controls={};
   for(const [name,label,type] of fields){
     const box=add('label',label);

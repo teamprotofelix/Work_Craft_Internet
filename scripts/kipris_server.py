@@ -6,6 +6,7 @@ import os
 import re
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.request import HTTPRedirectHandler, build_opener
 from urllib.parse import parse_qs, urlencode, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -14,11 +15,12 @@ HOST = "plus.kipris.or.kr"
 REST = "/openapi/rest/"
 GAZETTE = "/kipo-api/kipi/patUtiModInfoSearchSevice/"
 SERVICES = {
+    REST + "patUtiModInfoSearchSevice/patentClaimInfo",
     REST + "RelatedDocsonfilePatService/relatedDocsonfileInfo",
     REST + "ClaimsChangeHistoryService/amendmentHistoryInfo",
     REST + "ClaimsChangeHistoryService/amendmentHistoryDetailInfo",
     *(REST + f"IntermediateDocument{kind}Service/pdfInfoV2" for kind in ("OP", "RE", "RG")),
-    *(GAZETTE + op for op in ("getPubFullTextInfoSearch", "getAnnFullTextInfoSearch", "patentClaimInfo")),
+    *(GAZETTE + op for op in ("getPubFullTextInfoSearch", "getAnnFullTextInfoSearch")),
 }
 
 
@@ -39,6 +41,11 @@ def target(url, pdf, key):
         raise ValueError()
     query["accessKey" if parts.path.startswith(REST) else "ServiceKey"] = [key]
     return parts.path + "?" + urlencode(query, doseq=True)
+
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, *args):
+        return None
 
 
 class Handler(SimpleHTTPRequestHandler):
@@ -65,27 +72,25 @@ class Handler(SimpleHTTPRequestHandler):
                 or self.headers.get("Origin") != "http://" + ADDRESS
                 or self.headers.get("Content-Type") != "application/json"):
             return self.send_error(403)
-        conn = http.client.HTTPSConnection(HOST, timeout=35)
         try:
             size = int(self.headers["Content-Length"])
             if not 0 < size <= 16384:
                 raise ValueError()
             req = json.loads(self.rfile.read(size))
             pdf = req["pdf"]
-            conn.request("GET", target(req["url"], pdf, self.server.key))
-            upstream = conn.getresponse()
+            url = "https://" + HOST + target(req["url"], pdf, self.server.key)
             limit = (32 if pdf else 8) * 1024**2
-            if upstream.status != 200:
-                raise ValueError()
-            data = upstream.read(limit + 1)
+            # Honor system HTTPS proxy settings while rejecting redirects.
+            with build_opener(NoRedirect).open(url, timeout=35) as upstream:
+                if upstream.status != 200:
+                    raise ValueError()
+                data = upstream.read(limit + 1)
             if len(data) > limit or (pdf and not data.startswith(b"%PDF-")):
                 raise ValueError()
             if not pdf and self.server.key.encode() in data:
                 raise ValueError()
         except (OSError, http.client.HTTPException, KeyError, TypeError, ValueError, AttributeError):
             return self.send_error(502)
-        finally:
-            conn.close()
         self.send_response(200)
         self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Type", "application/pdf" if pdf else "application/xml")

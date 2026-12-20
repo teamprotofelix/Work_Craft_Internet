@@ -24,7 +24,7 @@
 
 ### API 연결
 
-상품별 권한이 있는 KIPRIS PLUS 키가 필요합니다. HTTPS 사이트에서 직접 연결하면 매 조회 시 키를 입력합니다. 설계도와 실행 결과에 키나 원문 경로를 저장하지 않습니다. 직접 연결에서는 브라우저 네트워크 기록에 인증 쿼리가 보일 수 있습니다. 요청 URL이나 개발자 도구 기록을 공유하지 마세요.
+상품별 권한이 있는 KIPRIS PLUS 키가 필요합니다. **PC 중계 사용을 권장합니다.** 운영 사이트 출처로 시험한 행정 이력 응답에 브라우저 접근 허용 헤더가 없어 정적 사이트의 직접 연결은 차단될 수 있습니다. HTTPS 사이트에서 직접 연결하면 매 조회 시 키를 입력합니다. 설계도와 실행 결과에 키나 원문 경로를 저장하지 않습니다. 직접 연결에서는 브라우저 네트워크 기록에 인증 쿼리가 보일 수 있습니다. 요청 URL이나 개발자 도구 기록을 공유하지 마세요.
 
 브라우저의 교차 출처 요청이 차단되거나 키를 PC에서 관리하려면 저장소 전체를 내려받고 Python 3.10 이상으로 아래 명령을 실행합니다.
 
@@ -34,9 +34,9 @@ python scripts/kipris_server.py
 
 터미널에서 키를 입력한 뒤 표시되는 [PC용 WorkCraft](http://127.0.0.1:8765/index.html)를 엽니다. 환경변수 `KIPRIS_KEY`도 지원합니다. 전용 주소에서만 PC 중계를 사용하고 기존 사이트의 설계도는 JSON으로 옮길 수 있습니다. 공용 PC나 외부에 공개된 서버에서 실행하지 마세요. 사용 후 Ctrl+C로 종료합니다.
 
-중계는 인증 키를 지정된 조회 경로에만 추가합니다. 원문 주소는 plus.kipris.or.kr의 HTTPS만 허용하고 리디렉션을 거부합니다. 한 요청당 XML 8 MiB, PDF 32 MiB, 추출 파일 15 MiB, 상품별 최대 30페이지입니다. 실서비스 상품별 응답 형식·권한·CORS는 배포 전에 확인해야 합니다.
+중계는 인증 키를 지정된 조회 경로에만 추가합니다. 원문 주소는 plus.kipris.or.kr의 HTTPS만 허용하고 리디렉션을 거부합니다. 한 요청당 XML 8 MiB, PDF 32 MiB, 추출 파일 15 MiB, 상품별 최대 30페이지입니다. 청구항은 openapi/rest 경로의 patentClaimInfo와 accessKey를 사용합니다. 공개·등록공보 PDF는 kipo-api 경로와 ServiceKey를 사용합니다.
 
-모의 시험은 Node.js 22 이상과 Python 3에서 `node --test tests/kipris.test.cjs`, `python3 -B -m unittest discover -s tests`로 실행합니다. 실제 API 호출은 없습니다.
+모의 시험은 Node.js 22 이상과 Python 3에서 `node --test tests/kipris.test.cjs`, `python3 -B -m unittest discover -s tests`로 실행합니다. Python Playwright와 Chromium이 설치된 환경에서는 `python3 tests/kipris_browser.py`로 전송 취소와 두 번째 문서 다운로드를 시험합니다. 세 시험 모두 실제 API를 호출하지 않습니다.
 
 ## 큐리와 함께 첫 업무 만들기
 

@@ -131,3 +131,17 @@ test('invalid number or cancellation before approval never makes a request',asyn
   await assert.rejects(kp.run('kp_history',{text:'bad'},{}),/출원/);
   await assert.rejects(kp.run('kp_history',{text:id},{},AbortSignal.abort()),{name:'AbortError'});
 });
+test('claim text uses the REST accessKey operation, not the gazette PDF endpoint',async()=>{
+  const nodes=recipe('kp_claims');
+  nodes[0].config.text=id;
+  answers=['fake-key'];
+  let url;
+  global.fetch=async href=>{
+    url=new URL(href);
+    return new Response(result(row({claim:'청구항 본문'})));
+  };
+  assert.match((await engine.execute(nodes)).result.text,/청구항 본문/);
+  assert.equal(url.pathname,'/openapi/rest/patUtiModInfoSearchSevice/patentClaimInfo');
+  assert.equal(url.searchParams.get('accessKey'),'fake-key');
+  assert(!url.searchParams.has('ServiceKey'));
+});
