@@ -553,3 +553,11 @@ body:has(.work-notices > :not([hidden])) #toast[popover] { bottom: min(25dvh,135
   .board-toolbar>.board-tool-group { gap:0; padding-inline:0; }
   .board-toolbar .board-more { margin-left:0; }
 }
+
+#kpSettings { border-left:4px solid #2473aa; padding:16px; margin:16px 0; overflow-wrap:anywhere; }
+#kpSettings h3 { margin:0 0 12px; }
+#kpSettings .actions, #kpSettings .field-meta { display:flex; flex-wrap:wrap; gap:8px; }
+#kpChecks { margin-top:10px; border-top:1px solid #94a3b855; }
+#kpChecks summary { font-weight:700; font-size:14px; }
+#kpStatus { white-space:pre-line; font-weight:600; }
+#kpStatus:empty { display:none; }
