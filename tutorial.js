@@ -67,7 +67,7 @@ window.WCTutorial = function (app) {
   function start(course){
     if(busy())return;
     const ai=course.ai?'<p>실제 AI 사용량과 비용이 발생할 수 있어요. 가상 자료만 사용하고 전송 전에 직접 확인하세요. '+
-      (app.read().ready()?'설정이 준비됐어요. 통신은 실행할 때 확인합니다.':'인터넷 연결과 LLM 설정을 확인해 주세요.')+'</p>':'';
+      (app.read().ready()?'설정이 준비됐어요. 통신은 실행할 때 확인합니다.':'인터넷 연결과 API 연결 설정을 확인해 주세요.')+'</p>':'';
     app.dialog('<h2 id="dialogTitle">'+course.title+'</h2><p>'+course.description+'</p>'+ai+
       '<p>일반 작업은 이 창에 보관됩니다. 새로고침하면 원문·첨부·결과와 학습 중 편집은 사라집니다. 설계도 JSON은 구조와 설정만 담습니다.</p>'+
       (active?'<p>현재 학습 작업은 새 과정으로 교체됩니다.</p>':'')+
@@ -158,7 +158,7 @@ window.WCTutorial = function (app) {
     }else if(id!==8){
       if(c.ai)step(s.ready(),()=>!navigator.onLine?guide('#tutorialBtn','인터넷에 연결하거나 보관함에서 로컬 과정을 선택하세요.'):
         visible($('settingsBtn'))?guide('#settingsBtn','실제 AI를 사용해요. 연결을 설정하고 필요하면 직접 테스트하세요.'):
-        guide('#menuBtn','메뉴에서 LLM 설정을 열어 주세요. 실제 API 비용이 발생할 수 있어요.'));
+        guide('#menuBtn','메뉴에서 API 연결 설정을 열어 주세요. 실제 API 비용이 발생할 수 있어요.'));
       const approved=card=>s.currentRun?.reviews.some(r=>r.card===card&&r.decision==='approved');
       if(c.ai)step(approved({4:'llm_translate',5:'llm_polish',7:'quality_sources'}[id]),
         ()=>guide('#runBtn',id===5?'실행을 누르고 빈 줄로 나눈 두 문단을 확인하세요.':id===7?'실행을 눌러 가상 통지서와 청구범위의 판본을 확인하세요.':'번역 카드가 공문에 번역 지시를 적용해요. 실행을 눌러 전송할 내용을 확인하세요.'));

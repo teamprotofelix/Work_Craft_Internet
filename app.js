@@ -462,6 +462,7 @@
     $('dialogBody').innerHTML=body;if(!$('dialog').open)$('dialog').showModal();
   }
   function releaseDialog() {
+    WCKipris.cancelProbe();
     releaseSourcePreview();testController?.abort();testController=null;packageController?.abort();
     $('dialogBody').replaceChildren();
   }
@@ -791,7 +792,7 @@
     if(n.card==='llm_polish')extra+=field('문체 · 작성 방향','tone',cfg.tone);
     if(n.card==='llm_custom')extra+=field('수행할 업무 지시','instruction',cfg.instruction,{textarea:true,rows:7,placeholder:'예: 아래 회의록에서 결정 사항과 미결 쟁점을 표로 정리해 주세요.'});
     if(c.llm){
-      extra+='<div class="sourcebox"><b>'+esc(settings.model)+'</b><p>'+esc(settings.apiMode==='responses'?'Responses API':'Chat Completions')+' · 최대 '+settings.maxTokens.toLocaleString()+' 토큰</p><button id="editLLM" class="text-button" '+(running?'disabled':'')+'>LLM 연결 설정 열기</button></div>';
+      extra+='<div class="sourcebox"><b>'+esc(settings.model)+'</b><p>'+esc(settings.apiMode==='responses'?'Responses API':'Chat Completions')+' · 최대 '+settings.maxTokens.toLocaleString()+' 토큰</p><button id="editLLM" class="text-button" '+(running?'disabled':'')+'>API 연결 설정 열기</button></div>';
       if(n.card==='llm_review')extra+='<p class="help-text">청구범위와 명세서의 원문 근거를 함께 검토하세요. 입력에 없는 인용문헌을 자동으로 찾아 대조하지 않습니다.</p>';
       if(n.card==='llm_redact')extra+='<p class="warning">이 카드는 점검할 원문을 LLM 서버에 전송합니다. 외부 전송 전 익명화 용도로 사용할 수 없습니다.</p>';
     }
@@ -1221,7 +1222,7 @@
   }
   function showClearCase() {
     if(running)return;
-    dialog('<h2 id="dialogTitle">현재 사건 정리</h2><p>이 사건의 원문·첨부·실행 결과·초안·검토 기록과 되돌리기 기록을 지웁니다. 카드 배치와 저장된 설계도, LLM 연결 설정은 보관합니다.</p><p>되돌릴 수 없습니다. 필요한 자료가 있으면 먼저 현재 작업을 내보내세요.</p><div class="close-row"><button class="quiet" data-close>닫기</button><button id="confirmClearCase" class="danger">사건 자료 지우기</button></div>');
+    dialog('<h2 id="dialogTitle">현재 사건 정리</h2><p>이 사건의 원문·첨부·실행 결과·초안·검토 기록과 되돌리기 기록을 지웁니다. 카드 배치와 저장된 설계도, API 연결 설정은 보관합니다.</p><p>되돌릴 수 없습니다. 필요한 자료가 있으면 먼저 현재 작업을 내보내세요.</p><div class="close-row"><button class="quiet" data-close>닫기</button><button id="confirmClearCase" class="danger">사건 자료 지우기</button></div>');
     $('confirmClearCase').onclick=()=>{
       if(running)return;
       const removed=new Set(runRecords.filter(run=>run.workId===workId).map(run=>run.runId));
@@ -1283,8 +1284,8 @@
   function checkLLMConnection(config) {
     const settings=WCLLM.normalizeSettings(config);
     if(!navigator.onLine)throw Object.assign(Error('오프라인에서는 이 LLM 카드를 실행할 수 없습니다. 인터넷 연결 후 다시 실행하세요.'),{code:'OFFLINE'});
-    if(WCLLM.needsDirectConsent(settings))throw Object.assign(Error('LLM 설정에서 OpenAI 직접 연결을 허용한 뒤 다시 실행하세요.'),{code:'DIRECT_CONSENT'});
-    if(new URL(settings.baseUrl).hostname==='api.openai.com'&&!settings.apiKey)throw Object.assign(Error('LLM 설정에서 OpenAI API 키를 입력한 뒤 다시 실행하세요.'),{code:'API_KEY'});
+    if(WCLLM.needsDirectConsent(settings))throw Object.assign(Error('API 연결 설정에서 OpenAI 직접 연결을 허용한 뒤 다시 실행하세요.'),{code:'DIRECT_CONSENT'});
+    if(new URL(settings.baseUrl).hostname==='api.openai.com'&&!settings.apiKey)throw Object.assign(Error('API 연결 설정에서 OpenAI API 키를 입력한 뒤 다시 실행하세요.'),{code:'API_KEY'});
     return WCLLM.endpoint(settings);
   }
   function reviewTransmission(node,input,reference,endpoint,signal,qualityReview) {
@@ -1881,6 +1882,7 @@
   function execute() {
     if(running)return;
     if(structureIssues().length)return showValidation();
+    if(allNodes().some(n=>byId[n.card].cat==='KIPRIS')&&!WCKipris.ready()){showSettings();$('kpKey').focus();$('kpStatus').textContent='키를 저장한 후 실행을 다시 누르세요.';return;}
     const available=inputCards();
     const retryNode=currentRun?.errorCode==='SOURCE_REQUIRED'?currentRun.trace.failure?.nodeId:null;
     const first=available.find(n=>inputReadiness(n)?.issue)||available.find(n=>n.id===retryNode&&sourceIssue(n))||available[0];
@@ -2059,11 +2061,11 @@
   }
   function showSettings() {
     if(running)return;
-    dialog('<h2 id="dialogTitle">LLM 연결 설정</h2><p>사용할 서버와 모델을 지정하세요. 신규 설정 기본값은 OpenAI · GPT-6 Luna입니다.</p>'+
+    dialog('<h2 id="dialogTitle">API 연결 설정</h2><div class="field-meta"><h3>LLM API</h3><button class="text-button" id="kpJump">KIPRIS PLUS 설정으로 이동 ↓</button></div>'+
       '<div class="preset-row"><button class="quiet" data-preset="moip">기관 LLM · GPT-OSS 120B</button><button class="quiet" data-preset="luna">OpenAI · GPT-6 Luna</button><button class="quiet" data-preset="custom">직접 설정</button></div>'+
       '<div class="settings-grid"><div class="full">'+settingField('BASE URL','baseUrl',settings.baseUrl)+'</div>'+
       '<div>'+settingField('MODEL','model',settings.model)+'</div><div>'+settingField('최대 출력 토큰 (기본 30,000)','maxTokens',settings.maxTokens,{type:'number'})+'</div>'+
-      '<div class="full">'+settingField('API 키','apiKey',settings.apiKey,{type:'password'})+'<div class="field-meta"><label class="check-label"><input type="checkbox" id="rememberKey" '+(settings.rememberKey?'checked':'')+'> 이 PC에 API 키 기억</label><button id="toggleKey" class="text-button" type="button">표시</button></div><p class="help-text">기본은 현재 창에서만 사용합니다. “기억”을 선택하면 브라우저에 평문으로 저장됩니다. 공용 PC에서는 선택하지 마세요.</p></div>'+
+      '<div class="full">'+settingField('LLM API 키','apiKey',settings.apiKey,{type:'password'})+'<div class="field-meta"><label class="check-label"><input type="checkbox" id="rememberKey" '+(settings.rememberKey?'checked':'')+'> 이 PC에 API 키 기억</label><button id="toggleKey" class="text-button" type="button">표시</button></div><p class="help-text">기본은 현재 창에서만 사용합니다. “기억”을 선택하면 브라우저에 평문으로 저장됩니다. 공용 PC에서는 선택하지 마세요.</p></div>'+
       '<div>'+settingField('API 호출 방식','apiMode',settings.apiMode,{select:[['chat','Chat Completions · /chat/completions'],['responses','Responses · /responses']]})+'</div>'+
       '<div id="tokenParamField">'+settingField('Chat 토큰 제한 필드','tokenParam',settings.tokenParam,{select:[['max_tokens','max_tokens · GPT-OSS / 호환 서버'],['max_completion_tokens','max_completion_tokens · 최신 OpenAI'],['auto','모델 이름에 따라 선택']]})+'</div>'+
       '<div>'+settingField('연결 경로','transport',settings.transport,{select:[['direct','브라우저에서 LLM 서버로 직접'],['local','로컬 서버 경유 · CORS 대응']]})+'</div>'+
@@ -2072,8 +2074,11 @@
       '<details><summary>고급 옵션 · 모델이 지원할 때만 지정</summary><div class="settings-grid"><div>'+settingField('추론 수준','reasoningEffort',settings.reasoningEffort,{select:[['','서버 기본값 (전송 안 함)'],['none','none'],['low','low'],['medium','medium'],['high','high'],['xhigh','xhigh'],['max','max']]})+'</div><div>'+settingField('Temperature (비워두면 전송 안 함)','temperature',settings.temperature,{type:'number',min:0,max:2,step:.1})+'</div></div></details>'+
       '<div class="sourcebox"><p>브라우저 직접 연결에서 API 키는 사용자의 브라우저에 노출됩니다. 신뢰할 수 있는 사용자 관리 프록시를 연결 주소로 사용할 수 있습니다.</p><label class="check-label"><input id="directConsent" type="checkbox" '+(settings.directConsent?'checked':'')+'> OpenAI 직접 연결 허용</label></div>'+
       '<div class="sourcebox"><b>문서 · 개인정보 안내</b><p>로컬 카드는 외부 LLM에 연결하지 않습니다. LLM 카드는 원문과 참조 텍스트를 위 서버로 전송합니다. 서버의 보관 정책은 해당 운영자 정책을 따릅니다.</p><p>로컬 경유는 Node.js로 실행한 127.0.0.1 화면에서 사용합니다. 키와 요청은 디스크에 저장하지 않습니다.</p></div>'+
+      WCKipris.panel+
       '<label class="check-label"><input id="netToggle" type="checkbox" '+(storage.allowNet?'checked':'')+'> 번들이 없는 환경에서 외부 PDF.js 코드 불러오기 허용</label><p class="help-text">기본은 꺼짐입니다. 앱에 함께 제공된 PDF.js와 로컬 Poppler를 사용합니다. 허용하면 번들이 없는 환경에서 고정 버전 코드를 jsDelivr에서 받아 브라우저에서 처리합니다. 문서 원문을 CDN에 업로드하지 않습니다.</p>'+
-      '<p id="settingsStatus" role="status" class="settings-status"></p><div class="close-row"><button class="quiet danger" id="forgetKey">저장된 키 지우기</button><button class="quiet" id="testConnection">연결 테스트 (소량 호출)</button><button class="quiet" data-close>닫기</button><button class="primary" id="saveSettings">설정 저장</button></div>');
+      '<p id="settingsStatus" role="status" class="settings-status"></p><div class="close-row"><button class="quiet danger" id="forgetKey">LLM 키 지우기</button><button class="quiet" id="testConnection">LLM 테스트</button><button class="quiet" data-close>닫기</button><button class="primary" id="saveSettings">설정 저장</button></div>');
+    const saveKipris=WCKipris.bind();
+    $('kpJump').onclick=()=>{$('kpSettings').scrollIntoView({block:'start'});$('kpMode').focus();};
     function collect() {
       const next={...settings};Object.keys(WCLLM.DEFAULTS).forEach(k=>{if($('setting_'+k))next[k]=$('setting_'+k).value;});next.rememberKey=$('rememberKey').checked;next.directConsent=$('directConsent').checked;return WCLLM.normalizeSettings(next);
     }
@@ -2097,7 +2102,7 @@
       Object.keys(next).forEach(k=>{if($('setting_'+k))$('setting_'+k).value=next[k];});$('rememberKey').checked=false;$('directConsent').checked=false;previousBase=next.baseUrl;updateEndpoint();$('settingsStatus').textContent='기본값을 채웠습니다. 사용할 API 키를 입력하고 저장하세요.';
     });
     $('toggleKey').onclick=()=>{const input=$('setting_apiKey');input.type=input.type==='password'?'text':'password';$('toggleKey').textContent=input.type==='password'?'표시':'숨기기';};
-    $('saveSettings').onclick=()=>{try{saveSettings(collect());storage.allowNet=$('netToggle').checked;saveLocal();closeDialog();renderAll();toast('LLM 설정을 저장했습니다.');}catch(e){$('settingsStatus').textContent=e.message;}};
+    $('saveSettings').onclick=()=>{try{const next=collect();saveKipris();saveSettings(next);storage.allowNet=$('netToggle').checked;saveLocal();closeDialog();renderAll();toast('API 연결 설정을 저장했습니다.');}catch(e){$('settingsStatus').textContent=e.message;}};
     $('forgetKey').onclick=()=>{settings.apiKey='';settings.rememberKey=false;$('setting_apiKey').value='';$('rememberKey').checked=false;try{localStorage.removeItem(KEY_KEY);}catch{}saveSettings(settings);$('settingsStatus').textContent='메모리와 브라우저에 저장된 키를 지웠습니다.';};
     $('testConnection').onclick=async()=>{
       if(testController){testController.abort();return;}
@@ -2115,7 +2120,7 @@
     updateEndpoint();
   }
   function showHelp() {
-    dialog('<h2 id="dialogTitle">WorkCraft 스케치북 안내</h2><h3>자유롭게 펼치기</h3><p>카드를 끌어 원하는 위치에 배치합니다. 휠이나 두 손가락으로 확대·축소하고, 빈 곳 또는 Space + 드래그로 화면을 이동하세요. 카드를 두 번 누르면 입력·결과 또는 상세 설정을 엽니다. 길게 누르거나 ⋯에서 카드 메뉴를 열 수 있습니다. 전체 보기(0), 선택 보기(F), 미니맵으로 위치를 찾습니다.</p><h3>흐름 연결하기</h3><p>출발 카드의 오른쪽 점 → 다음 카드의 왼쪽 점을 누르거나 끌어 연결합니다. 다음 카드를 해당 실행 위치로 옮기며 화면 좌표는 유지됩니다. 분기·반복 내부는 카드 아래의 경로 연결점을 사용하세요. 분기·반복 구조 안에서 실행하며 임의 순환 연결은 허용하지 않습니다. 순서 보기에서는 기존 ＋, ↑, ↓ 방식도 사용할 수 있습니다.</p><h3>영역으로 정리하기</h3><p>Shift + 클릭 또는 Shift + 빈 곳 드래그로 여러 카드를 선택해 함께 이동합니다. 영역 버튼으로 묶고, 제목을 끌면 안에 포함된 카드도 따라갑니다. 영역 이름·색상·크기는 ··· 버튼으로 편집합니다. 하단 영역 이름과 단계 둘러보기로 확대 이동할 수 있습니다. 위치 편집은 되돌리기 또는 Ctrl/Cmd + Z로 복구합니다.</p><h3>실행 준비</h3><ol><li><b>설계도 선택</b> — API 키 없이 쓰려면 “PDF · HWPX 함께 만들기”로 시작하세요.</li><li><b>입력 준비</b> — 입력 카드를 눌러 텍스트를 쓰거나 파일을 넣습니다.</li><li><b>카드 연결</b> — 필요한 위치의 ＋를 누르고 보관함에서 카드를 선택합니다. 각 카드의 ↑ ↓, 복제, 삭제 버튼을 사용하세요.</li><li><b>분기·반복</b> — 분기 경로와 반복 영역 안에 카드를 넣습니다. 조건 분기는 한 경로만, 전체 분기는 모든 경로를 차례로 실행합니다.</li><li><b>LLM 설정</b> — 서버·모델·API 키와 Chat / Responses 방식을 지정합니다.</li><li><b>실행·검토</b> — 모니터에서 결과를 확인하고 결과물 창고에서 내려받습니다.</li></ol><h3>문서 지원</h3><p>입력: 키보드, TXT/MD, CSV, PDF, HWPX, DOCX. 출력: 화면, TXT, CSV, PDF, HWPX. PDF는 텍스트 레이어를 읽으며 스캔 OCR은 포함되지 않습니다. HWPX 출력은 기본 문단형입니다.</p><h3>저장 범위</h3><p>설계도와 연결 설정은 현재 브라우저에 저장합니다. 키보드 원문, 참조 내용, 파일과 결과는 현재 작업 메모리에만 있습니다. API 키 저장은 선택 사항입니다. JSON 내보내기에는 문서와 API 키가 들어가지 않습니다.</p><h3>실행 한도</h3><p>최대 64개 카드, 6단계 중첩, 6개 분기, 반복 20회, 총 200개 실행 동작으로 제한합니다. 한도를 넘는 입력은 임의로 잘라 처리하지 않습니다.</p><p class="help-text">본 제품은 한컴의 HWP 문서 파일(.hwp) 공개 문서를 참고하여 개발하였습니다.</p><div class="close-row"><button class="quiet" data-close>닫기</button></div>');
+    dialog('<h2 id="dialogTitle">WorkCraft 스케치북 안내</h2><h3>자유롭게 펼치기</h3><p>카드를 끌어 원하는 위치에 배치합니다. 휠이나 두 손가락으로 확대·축소하고, 빈 곳 또는 Space + 드래그로 화면을 이동하세요. 카드를 두 번 누르면 입력·결과 또는 상세 설정을 엽니다. 길게 누르거나 ⋯에서 카드 메뉴를 열 수 있습니다. 전체 보기(0), 선택 보기(F), 미니맵으로 위치를 찾습니다.</p><h3>흐름 연결하기</h3><p>출발 카드의 오른쪽 점 → 다음 카드의 왼쪽 점을 누르거나 끌어 연결합니다. 다음 카드를 해당 실행 위치로 옮기며 화면 좌표는 유지됩니다. 분기·반복 내부는 카드 아래의 경로 연결점을 사용하세요. 분기·반복 구조 안에서 실행하며 임의 순환 연결은 허용하지 않습니다. 순서 보기에서는 기존 ＋, ↑, ↓ 방식도 사용할 수 있습니다.</p><h3>영역으로 정리하기</h3><p>Shift + 클릭 또는 Shift + 빈 곳 드래그로 여러 카드를 선택해 함께 이동합니다. 영역 버튼으로 묶고, 제목을 끌면 안에 포함된 카드도 따라갑니다. 영역 이름·색상·크기는 ··· 버튼으로 편집합니다. 하단 영역 이름과 단계 둘러보기로 확대 이동할 수 있습니다. 위치 편집은 되돌리기 또는 Ctrl/Cmd + Z로 복구합니다.</p><h3>실행 준비</h3><ol><li><b>설계도 선택</b> — API 키 없이 쓰려면 “PDF · HWPX 함께 만들기”로 시작하세요.</li><li><b>입력 준비</b> — 입력 카드를 눌러 텍스트를 쓰거나 파일을 넣습니다.</li><li><b>카드 연결</b> — 필요한 위치의 ＋를 누르고 보관함에서 카드를 선택합니다. 각 카드의 ↑ ↓, 복제, 삭제 버튼을 사용하세요.</li><li><b>분기·반복</b> — 분기 경로와 반복 영역 안에 카드를 넣습니다. 조건 분기는 한 경로만, 전체 분기는 모든 경로를 차례로 실행합니다.</li><li><b>API 연결 설정</b> — 서버·모델·API 키와 Chat / Responses 방식을 지정합니다.</li><li><b>실행·검토</b> — 모니터에서 결과를 확인하고 결과물 창고에서 내려받습니다.</li></ol><h3>문서 지원</h3><p>입력: 키보드, TXT/MD, CSV, PDF, HWPX, DOCX. 출력: 화면, TXT, CSV, PDF, HWPX. PDF는 텍스트 레이어를 읽으며 스캔 OCR은 포함되지 않습니다. HWPX 출력은 기본 문단형입니다.</p><h3>저장 범위</h3><p>설계도와 연결 설정은 현재 브라우저에 저장합니다. 키보드 원문, 참조 내용, 파일과 결과는 현재 작업 메모리에만 있습니다. API 키 저장은 선택 사항입니다. JSON 내보내기에는 문서와 API 키가 들어가지 않습니다.</p><h3>실행 한도</h3><p>최대 64개 카드, 6단계 중첩, 6개 분기, 반복 20회, 총 200개 실행 동작으로 제한합니다. 한도를 넘는 입력은 임의로 잘라 처리하지 않습니다.</p><p class="help-text">본 제품은 한컴의 HWP 문서 파일(.hwp) 공개 문서를 참고하여 개발하였습니다.</p><div class="close-row"><button class="quiet" data-close>닫기</button></div>');
   }
   // Event handlers delegate to stable containers so the editor remains responsive after updates.
   $('recipes').onclick=e=>{const b=e.target.closest('[data-recipe]');if(b)replaceWork(()=>{loadRecipe(b.dataset.recipe);closeDrawer('toolDrawer',false);});};
