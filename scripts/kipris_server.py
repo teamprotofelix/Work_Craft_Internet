@@ -14,6 +14,10 @@ ADDRESS = "127.0.0.1:8765"
 HOST = "plus.kipris.or.kr"
 REST = "/openapi/rest/"
 GAZETTE = "/kipo-api/kipi/patUtiModInfoSearchSevice/"
+LOOKUPS = {
+    REST + "patUtiModInfoSearchSevice/openNumberSearchInfo": "openNumber",
+    REST + "patUtiModInfoSearchSevice/registrationNumberSearchInfo": "registerNumber",
+}
 SERVICES = {
     REST + "patUtiModInfoSearchSevice/patentClaimInfo",
     REST + "RelatedDocsonfilePatService/relatedDocsonfileInfo",
@@ -30,9 +34,18 @@ def target(url, pdf, key):
         raise ValueError()
     if pdf is True:
         return parts.path + ("?" + parts.query if parts.query else "")
-    if pdf is not False or parts.path not in SERVICES:
+    if pdf is not False or parts.path not in SERVICES and parts.path not in LOOKUPS:
         raise ValueError()
     query = parse_qs(parts.query, strict_parsing=True, keep_blank_values=True)
+    if parts.path in LOOKUPS:
+        field = LOOKUPS[parts.path]
+        values = query.get(field, [])
+        if len(values) != 1 or query != {field: values, "docsStart": ["1"]}:
+            raise ValueError()
+        if not re.fullmatch(r"(10|20)[0-9]{11}", values[0]):
+            raise ValueError()
+        query["accessKey"] = [key]
+        return parts.path + "?" + urlencode(query, doseq=True)
     if query.keys() - {"applicationNumber", "pageNo"} or any(len(v) != 1 for v in query.values()):
         raise ValueError()
     if not re.fullmatch(r"(10|20)\d{11}", query["applicationNumber"][0], re.ASCII):

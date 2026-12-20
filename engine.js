@@ -340,6 +340,16 @@ async function run(card,prev,ctx={},node={card,config:{}},referenceSource=null,m
  if(!known(card))throw Error('미지원 카드: '+String(card));
  abort(ctx.signal);const cfg=config(node),s=prev?.text||'';
  const cfgErrors=cardConfigErrors(card,cfg);if(cfgErrors.length)throw Error(cfgErrors[0]);
+ if(['claim_parts','claim_diff','claim_chart','out_excel','out_bundle'].includes(card))return root.WCPatent.run(card,prev,cfg,ctx.signal);
+ if(card==='variable'||card==='merge_text'){
+  const name=String(cfg.variableName||'').trim();
+  if(!name||name.length>50||!ctx.variables)throw Error('변수 이름과 실행 범위를 확인하세요.');
+  if(card==='variable'&&cfg.mode==='save'){ctx.variables.set(name,copyPayload(prev));return {...prev};}
+  const saved=ctx.variables.get(name);
+  if(!saved)throw Error('먼저 같은 이름의 변수를 저장하세요.');
+  if(card==='variable')return copyPayload(saved);
+  return joined([{label:name,result:saved},{label:'현재 결과',result:prev}],'결과 합치기');
+ }
  if(card==='diagnostic_lookup'||card.startsWith('kp_')){
   if(!root.WCKipris)throw Error('KIPRIS 모듈을 다시 불러오세요.');
   return root.WCKipris.run(card,prev,cfg,ctx.signal);
@@ -580,6 +590,7 @@ function executionProgress(trace){
  return Math.floor(100*trace.completed/trace.total);
 }
 async function execute(nodes,ctx={}){
+ ctx={...ctx,variables:new Map()};
  const errors=validate(nodes,{allowMissingSources:typeof ctx.beforeNode==='function'});if(errors.length){const e=Error(errors[0].msg);e.validation=errors;throw e;}
  if(WC.hasDemoSources(nodes)&&ctx.reference)throw Error('가상 연습에 별도 참조 자료를 섞을 수 없습니다. 실제 업무로 전환하세요.');
  abort(ctx.signal);let executions=0,completedOperations=0,invocations=0,observedPartial=false;const outputs=[],runId=ctx.runId||newRunId(),knownTotalOperations=estimateOperations(nodes);

@@ -235,7 +235,7 @@ function parse(xml,id){
     const value=read(doc,code);
     check(!value||/^(0+|200|NORMAL_SERVICE)$/.test(value),'KIPRIS 오류 · 키, 상품 승인 및 호출 한도를 확인하세요.');
   }
-  for(const el of nodes(doc,'applicationNumber'))check(number(el.textContent)===id,'요청과 다른 출원번호가 포함되어 있습니다.');
+  if(id)for(const el of nodes(doc,'applicationNumber'))check(number(el.textContent)===id,'요청과 다른 출원번호가 포함되어 있습니다.');
   return doc;
 }
 async function query(kind,id,key,signal,probeOptions){
@@ -316,7 +316,101 @@ function reconstruct(order,detail,date){
     [...claims].sort(([a],[b])=>a-b).map(([n,t])=>'제'+n+'항\n'+t).join('\n\n');
 }
 const textResult=text=>({type:'text',text,engine:'KIPRIS PLUS'});
+function references(text){
+  const ids=new Set();
+  for(const match of text.matchAll(/(?<!\d)(10|20)[ -]?(\d{4})[ -]?(\d{7})(?!\d)|(?<!\d)(10|20)[ -]?(\d{7})(?!\d)/g)){
+    const id=match[0].replace(/[ -]/g,'');
+    if(id.length===13&&!/^(10|20)(19|20)/.test(id))continue;
+    ids.add(id);
+  }
+  check(ids.size&&ids.size<=10,'국내 공개번호(13자리) 또는 등록번호(9자리)를 1~10건 입력하세요.');
+  return [...ids];
+}
+async function resolveReference(value,key,signal){
+  const pub=value.length===13,number=pub?value:value+'0000';
+  const url=new URL('https://'+host+'/openapi/rest/patUtiModInfoSearchSevice/'+(pub?'open':'registration')+'NumberSearchInfo');
+  url.searchParams.set(pub?'openNumber':'registerNumber',number);
+  url.searchParams.set('docsStart','1');
+  if(!relay())url.searchParams.set('accessKey',key);
+  const xml=await (await request(url.href,signal)).text();
+  const doc=parse(xml,null);
+  const ids=new Set(nodes(doc,'ApplicationNumber').filter(el=>read(el.parentElement,pub?'OpeningNumber':'RegistrationNumber')===number).map(el=>el.textContent.trim()));
+  check(ids.size===1,'번호가 일치하는 출원을 특정할 수 없습니다.');
+  const [id]=ids;
+  check(/^(10|20)\d{11}$/.test(id),'출원번호 형식 오류');
+  return {id,kind:pub?'pub':'ann'};
+}
+async function collect(card,prev,signal){
+  check(ready()&&root.isSecureContext!==false,'API 연결 설정에서 KIPRIS PLUS 키와 HTTPS 연결을 확인하세요.');
+  const refs=card==='kp_refs';
+  const numbers=refs?references(prev.text):[number(prev.text)];
+  const fields=refs?[['selected','번호 확인 · 출원번호가 섞이면 취소 후 목록을 편집하세요.',{all:'목록 전체',...Object.fromEntries(numbers.map(n=>[n,n]))}]]:[];
+  const form=await ask(root.WC.byId[card].name,numbers.join(', ')+' · '+(refs?'13자리는 공개번호, 9자리는 등록번호로 조회합니다.':'행정 이력과 통지서·거절/등록결정서·공개/등록공보를 조회합니다.')+' plus.kipris.or.kr에 번호와 인증 정보를 보내며 PDF를 최대 30건 요청합니다. 상품별 호출 한도가 적용됩니다.',fields,'수집 승인',signal);
+  const key=relay()?null:secret;
+  const files=[],log=['수집 결과 · 원문 표지와 번호를 대조하세요.'];
+  let bytes=0,count=0;
+  function fail(item,e){
+    signal?.throwIfAborted();
+    log.push(item+' · 미수집 · '+(e.message.startsWith('조회 자료')?'자료 없음 또는 번호 오류':'권한·연결·원문 형식 또는 번호 확인 필요'));
+  }
+  for(const value of numbers){
+    if(refs&&form.selected!=='all'&&form.selected!==value)continue;
+    let id=value,kinds=Object.keys(labels);
+    if(refs){
+      try{
+        const found=await resolveReference(value,key,signal);
+        id=found.id;kinds=[found.kind];
+        log.push(value+' → 출원 '+id);
+      }catch(e){fail(value,e);continue;}
+    }else{
+      try{
+        const rows=await query('history',id,key,signal);
+        const history=rows.map(r=>['documentDate','documentNumber','documentTitle'].map(t=>read(r,t)).join('\t')).join('\n');
+        check(!/https?:\/\//i.test(history));
+        files.push([id+'_행정이력.txt',history]);log.push('행정 이력 '+rows.length+'건');
+      }catch(e){fail('행정 이력',e);}
+    }
+    for(const kind of kinds){
+      const label=value+' · '+labels[kind];
+      try{
+        const entries=await catalogRows(kind,id,k=>query(k,id,key,signal));
+        for(const entry of entries){
+          if(count>=30||bytes>=64*1024*1024){log.push(label+' · 수집 한도 도달, 나머지 제외');break;}
+          count++;
+          try{
+            const blob=await download(entry,signal);
+            bytes+=blob.size;
+            const name=value+'_'+entry.title+'.pdf';
+            files.push([name,blob]);log.push(name+' · '+blob.size+' bytes');
+          }catch(e){fail(value+' '+entry.title,e);}
+        }
+      }catch(e){fail(label,e);}
+    }
+  }
+  check(files.length,log.join('\n'));
+  return {type:'bundle',files,text:log.join('\n'),engine:'KIPRIS PLUS 수집'};
+}
+async function download(entry,signal){
+  const blob=await request(entry.url,signal,true);
+  check((await blob.slice(0,5).text())==='%PDF-'&&(await blob.slice(-2048).text()).includes('%%EOF'),'PDF 파일이 아니거나 전송이 중단됐습니다. 목록을 다시 조회하세요.');
+  return blob;
+}
+async function catalogRows(kind,id,get){
+  const gazette=['pub','ann'].includes(kind);
+  const entries=[],seen=new Map();
+  for(const row of await get(kind)){
+    const url=pdfURL(read(row,gazette?'path':'filePath'));
+    const serial=read(row,'sendNumber');
+    check(gazette||(/^\d+$/.test(serial)&&number(read(row,'applicationNumber'))===id),'원문의 출원번호·발송번호를 확인할 수 없습니다.');
+    const token=gazette?url:serial;
+    if(seen.has(token)){check(seen.get(token)===url,'발송번호에 여러 경로가 있습니다.');continue;}
+    seen.set(token,url);
+    entries.push({url,serial:gazette?'':serial,title:labels[kind]+' '+(gazette?entries.length+1:serial)});
+  }
+  return entries;
+}
 async function run(card,prev,cfg,signal){
+  if(card==='kp_case'||card==='kp_refs')return collect(card,prev,signal);
   if(card==='diagnostic_lookup'){
     const id=number(prev.text,true);
     const {file}=await ask('진단번호 대조',id+' · UTF-8 CSV는 이 창에서만 읽습니다.',[['file','진단번호·출원번호 열이 있는 파일','file']],'대조',signal);
@@ -329,8 +423,7 @@ async function run(card,prev,cfg,signal){
     const {choice}=await ask('원문 PDF 받기',list.id+' · plus.kipris.or.kr에서 PDF 한 건을 요청합니다. 원문 첫 쪽의 번호·문서명·날짜를 대조하세요.',
       [['choice','대상 문서',list.entries.map(e=>e.title)]],'선택한 PDF 요청',signal);
     const entry=list.entries[choice];
-    const blob=await request(entry.url,signal,true);
-    check((await blob.slice(0,5).text())==='%PDF-'&&(await blob.slice(-2048).text()).includes('%%EOF'),'PDF 파일이 아니거나 전송이 중단됐습니다. 목록을 다시 조회하세요.');
+    const blob=await download(entry,signal);
     return {type:'pdf',blob,kiprisDocument:{id:list.id,serial:entry.serial},name:list.id+'_'+entry.title+'.pdf',engine:'KIPRIS PLUS 원문'};
   }
   check(root.isSecureContext!==false,'HTTPS 또는 로컬 PC에서만 조회할 수 있습니다.');
@@ -356,17 +449,7 @@ async function run(card,prev,cfg,signal){
   }
   const kind=form.kind||product;
   check(Object.hasOwn(labels,kind),'원문 상품을 선택하세요.');
-  const gazette=['pub','ann'].includes(kind);
-  const entries=[],seen=new Map();
-  for(const row of await get(kind)){
-    const url=pdfURL(read(row,gazette?'path':'filePath'));
-    const serial=read(row,'sendNumber');
-    check(gazette||(/^\d+$/.test(serial)&&number(read(row,'applicationNumber'))===id),'원문의 출원번호·발송번호를 확인할 수 없습니다.');
-    const token=gazette?url:serial;
-    if(seen.has(token)){check(seen.get(token)===url,'발송번호에 여러 경로가 있습니다.');continue;}
-    seen.set(token,url);
-    entries.push({url,serial:gazette?'':serial,title:labels[kind]+' '+(gazette?entries.length+1:serial)});
-  }
+  const entries=await catalogRows(kind,id,get);
   const catalog={};
   lists.set(catalog,{entries,id});
   return {type:'kipris',engine:'KIPRIS PLUS',catalog,text:id+'\n'+entries.map(e=>e.title).join('\n')};
