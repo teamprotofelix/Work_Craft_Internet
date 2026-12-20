@@ -470,10 +470,10 @@
     $('heroBot').src='assets/'+(running?'robot-work':runText==='실행 완료'?'robot-happy':'robot-builder')+'.webp';
   }
   function renderRecipes() {
-    $('recipes').innerHTML=recipes.map(r=>'<button class="recipe '+(activeRecipe===r.id?'active':'')+'" data-recipe="'+r.id+'" '+(running?'disabled':'')+'>'+image(r.img)+'<span><small class="recipe-kind">'+(r.cat==='심사품질'?'심사품질 · LLM 사용':r.llm?'LLM 사용':'API 키 없이 사용')+'</small><b>'+esc(r.name)+'</b><small>'+esc(r.desc)+'</small></span></button>').join('');
+    $('recipes').innerHTML=recipes.map(r=>'<button class="recipe '+(activeRecipe===r.id?'active':'')+'" data-recipe="'+r.id+'" '+(running?'disabled':'')+'>'+image(r.img)+'<span><small class="recipe-kind">'+(r.kp?(r.llm?'KIPRIS PLUS · LLM':'KIPRIS PLUS'):r.cat==='심사품질'?'심사품질 · LLM 사용':r.llm?'LLM 사용':'API 키 없이 사용')+'</small><b>'+esc(r.name)+'</b><small>'+esc(r.desc)+'</small></span></button>').join('');
   }
   function renderLibrary() {
-    const cats=['전체','입력','심사품질','LLM','변환','명령','제어','출력'];
+    const cats=['전체','입력','KIPRIS','심사품질','LLM','변환','명령','제어','출력'];
     $('filters').innerHTML=cats.map(c=>'<button data-filter="'+c+'" class="'+(filter===c?'active':'')+'" aria-pressed="'+(filter===c)+'">'+filterLabel(c)+'</button>').join('');
     const context=insertionContext(),query=$('cardSearch').value.trim().toLowerCase();
     const list=cards.filter(c=>(filter==='전체'||c.cat===filter)&&(!query||(c.name+' '+c.desc+' '+c.id+' '+(c.rules||[]).join(' ')).toLowerCase().includes(query))&&(!compatibleOnly||connectionPlan(c.id,context.position).compatible));
@@ -599,6 +599,10 @@
     const count=allNodes().filter(n=>byId[n.card].llm).length;
     $('privacyNotice').className='privacy-notice'+(count?' uses-llm':'');
     $('privacyNotice').innerHTML=count?'<b>AI 사용 · LLM 카드 '+count+'개</b> 실행 시 입력·참조 텍스트가 <strong>'+esc(settings.baseUrl)+'</strong>로 전송됩니다. 반복 횟수만큼 추가 호출됩니다. <button id="quickSettings" class="text-button">연결 설정</button>':'<b>로컬 문서 작업</b> 이 흐름에는 LLM 호출이 없습니다. 입력·결과는 현재 작업 메모리에 유지됩니다.';
+    if(allNodes().some(n=>byId[n.card].cat==='KIPRIS')){
+      if(!count)$('privacyNotice').textContent='';
+      $('privacyNotice').append(' KIPRIS PLUS · 승인 시 출원번호와 인증 정보를 전송합니다. 상품별 이용 권한이 필요합니다.');
+    }
     if($('quickSettings'))$('quickSettings').onclick=showSettings;
   }
   function renderSourceSafety() {
@@ -809,6 +813,8 @@
       extra+='<p class="help-text">반복 영역의 ＋에 처리 카드를 넣으세요. 파일을 매번 만들려면 반복 안에 출력 카드를 넣습니다.</p>';
     }
     if(n.card==='gate')extra+='<div class="sourcebox">이 단계에서 실행이 멈춥니다. 모니터의 결과를 확인하고 “승인하고 계속”을 누르세요.</div>';
+    if(n.card==='kp_list')extra+=field('원문 상품','product',cfg.product||'choose',{select:[['choose','실행 시 선택'],...Object.entries(WCKipris.labels)]});
+    if(c.cat==='KIPRIS')extra+='<p class="help-text">출원번호 예시 10-2024-0000001 · 키는 실행 시에만 사용합니다. 원문 PDF 받기 뒤에 PDF 출력을 연결하면 파일을 저장할 수 있습니다.</p>';
     if(n.card==='pdf_txt')extra+='<p class="help-text">일반 PDF는 함께 제공된 PDF.js 또는 로컬 Poppler로 읽습니다. 쪽별 미검출 범위를 확인하세요. OCR은 지원하지 않습니다.</p>';
     if(['hwpx_txt','docx_txt'].includes(n.card))extra+='<p class="help-text">본문·표의 텍스트를 추출합니다. 그림, 수식, 도형, 주석 및 원본 편집 서식은 그대로 복원되지 않습니다.</p>';
     if(n.card==='txt_hwpx')extra+='<p class="help-text">한글에서 편집할 수 있는 기본 문단형 HWPX를 만듭니다. 원문의 복잡한 서식이나 표 모양을 재현하는 변환은 아닙니다.</p>';
@@ -900,7 +906,8 @@
   function configuredOutputName(record,r,path,node,serial){
     const cfg=node?.config||{},custom=outputBase(cfg.outputFilename).replace(/\.(txt|csv|pdf|hwpx|docx|zip)$/i,'');
     const pathPart=cfg.outputNaming==='path'?'_'+(outputBase(path,55)||'경로'):'';
-    return (custom||record.fileBase)+pathPart+'_'+record.runId+'_'+String(serial).padStart(2,'0')+(r.diagnosticOnly?'_응답진단':'')+'.'+(suffix[r.type]||'txt');
+    const original=r.kiprisDocument&&r.type==='pdf'?outputBase(r.name.replace(/\.pdf$/i,'')):'';
+    return (custom||original||record.fileBase)+pathPart+'_'+record.runId+'_'+String(serial).padStart(2,'0')+(r.diagnosticOnly?'_응답진단':'')+'.'+(suffix[r.type]||'txt');
   }
   function cancelResultDownloads(predicate=()=>true) {
     for(const [result,owner] of resultDownloads)if(predicate(result)){
@@ -1528,6 +1535,7 @@
     if(allNodes().some(n=>byId[n.card].llm)){
       destination='LLM 카드 실행 시 연결 상태와 전송 대상 '+WCLLM.endpoint(settings)+'를 확인합니다.';
     }
+    if(allNodes().some(n=>byId[n.card].cat==='KIPRIS'))destination='KIPRIS PLUS · 출원번호 13자리 입력 후 전송 승인. '+(destination==='로컬 처리'?'':destination);
     $('inputDestination').textContent=issues[0]?.msg||destination;
     $('stopInputRead').hidden=!hasPendingSources();
     $('continueRun').hidden=!inputFlow.run;

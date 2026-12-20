@@ -19,7 +19,8 @@
         const result = { card: spec.card, config: {} };
         if (spec.position !== undefined) result.position = WC.sanitizePosition(spec.position);
         for (const [key,value] of Object.entries(cfg)) {
-          if (stringFields.has(key)) {
+          if (key === 'product' && spec.card === 'kp_list' && ['choose','op','re','rg','pub','ann'].includes(value)) result.config.product=value;
+          else if (stringFields.has(key)) {
             if (typeof value !== 'string' || value.length > 20000) throw Error('설정 문자열은 최대 20,000자입니다.');
             if (key === 'sampleKey' && !Object.hasOwn(WC.samples,value)) continue;
             result.config[key] = value;

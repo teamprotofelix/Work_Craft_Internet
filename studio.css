@@ -111,6 +111,7 @@ body:has(.studio-header) { display:flex; flex-direction:column; height:100vh; he
 .sketch-node[data-role="input"],.tool[data-role="input"] { --wc-role:#2672cf; --wc-role-text:#205eab; --wc-tint:#ebf4ff; }
 .sketch-node[data-role="control"],.tool[data-role="control"] { --wc-role:#078580; --wc-role-text:#066861; --wc-tint:#e2f6f2; }
 .sketch-node[data-role="transform"],.tool[data-role="transform"],
+.sketch-node[data-role="network"],.tool[data-role="network"] { --wc-role:#2163b0; --wc-role-text:#174d90; --wc-tint:#e8f3ff; }
 .sketch-node[data-role="local"],.tool[data-role="local"] { --wc-role:#b77513; --wc-role-text:#845308; --wc-tint:#fff4dd; }
 @media(pointer:coarse) {
   .sketch-node .node-port::after { inset:calc(-1 * var(--port-hit, 14px)); }

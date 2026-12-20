@@ -4,9 +4,9 @@
 const Quality=root.WCQuality||(typeof require==='function'?require('./quality.js'):null);
 if(!Quality)throw Error('심사품질 카드 모듈을 불러오지 못했습니다. 페이지를 새로고침하세요.');
 // Display-only roles. Keep original categories, card IDs and engine formats unchanged.
-const roleByCategory=Object.freeze({입력:'input',변환:'transform',명령:'local',LLM:'ai',심사품질:'ai',제어:'control',출력:'output'});
-const roleLabels=Object.freeze({input:'입력',transform:'변환',local:'로컬 처리',ai:'AI 분석',control:'제어',output:'출력'});
-const roleModes=Object.freeze({input:'로컬',transform:'로컬',local:'로컬',ai:'LLM',control:'흐름 제어',output:'로컬'});
+const roleByCategory=Object.freeze({KIPRIS:'network',입력:'input',변환:'transform',명령:'local',LLM:'ai',심사품질:'ai',제어:'control',출력:'output'});
+const roleLabels=Object.freeze({network:'KIPRIS PLUS',input:'입력',transform:'변환',local:'로컬 처리',ai:'AI 분석',control:'제어',output:'출력'});
+const roleModes=Object.freeze({network:'외부 조회',input:'로컬',transform:'로컬',local:'로컬',ai:'LLM',control:'흐름 제어',output:'로컬'});
 const cards = [
  ['in_keyboard','입력','키보드 입력','txt','텍스트를 직접 쓰거나 붙여넣기','none','text'],
  ['in_txt','입력','TXT · MD 입력','import','UTF-8 텍스트 문서 선택','none','text'],
@@ -42,6 +42,12 @@ const cards = [
  ['llm_report','LLM','LLM 보고서 작성','report','입력 근거를 바탕으로 업무 보고서 초안 작성','text','text'],
  ['llm_redact','LLM','LLM 개인정보 점검','policy','개인정보 후보와 가림 처리 초안 · 모델에 원문 전송','text','text'],
  ['llm_custom','LLM','LLM 사용자 지시','robot-work','직접 작성한 업무 지시로 텍스트 처리','text','text'],
+ ['diagnostic_lookup','명령','진단번호 → 출원번호','csv','진단번호 입력 후 로컬 CSV에서 일치하는 출원번호 찾기','text','text'],
+ ['kp_history','KIPRIS','행정처리 이력','book','출원번호로 발송·접수 문서와 일자 조회','text','text'],
+ ['kp_claims','KIPRIS','청구항 조회','claims','공보 서비스의 청구항 텍스트 · 판본 대조 필요','text','text'],
+ ['kp_version','KIPRIS','통지 직전 청구항','conveyor','기준일 이전의 신규·수정·삭제 이력으로 판본 복원','text','text'],
+ ['kp_list','KIPRIS','원문 목록 조회','notice','통지서·거절/등록결정서·공개/등록공보 중 상품 선택','text','kipris'],
+ ['kp_download','KIPRIS','원문 PDF 받기','pdf','조회 목록에서 한 건 선택 → PDF 출력 또는 텍스트 추출','kipris','pdf'],
  ['branch','제어','분기','branch','같은 입력을 여러 경로로 전달하거나 조건에 따라 선택','text','text'],
  ['loop','제어','반복','conveyor','문단·줄마다 처리하거나 결과를 정한 횟수만큼 재처리','text','text'],
  ['gate','제어','검토 후 계속','check','산출물을 확인하고 승인 또는 중단','text','text'],
@@ -160,6 +166,15 @@ const qualityRecipes=[
 const recipes=[
  {id:'branch_files',name:'PDF · HWPX 함께 만들기',desc:'키보드 입력 → 2개 분기 → 문서 2종',img:'branch',sample:'meeting',steps:[{card:'in_keyboard',config:{text:samples.meeting.text}},{card:'branch',config:{mode:'all'},branches:[{name:'PDF 문서',steps:['txt_pdf','out_pdf']},{name:'HWPX 문서',steps:['txt_hwpx','out_hwpx']}]}]},
  ...qualityRecipes,
+ {id:'kp_map',name:'진단번호 변환',desc:'진단번호 입력 → CSV 대조 → 출원번호 확인',img:'csv',steps:['in_keyboard','diagnostic_lookup','out_screen']},
+ {id:'kp_history',kp:true,name:'KIPRIS · 사건 이력',desc:'출원번호 → 행정처리 이력 → TXT 저장',img:'book',steps:['in_keyboard','kp_history','out_txt']},
+ {id:'kp_pdf',kp:true,name:'KIPRIS · 원문 내려받기',desc:'출원번호 → 상품과 발송 건 선택 → PDF 저장',img:'pdf',steps:['in_keyboard','kp_list','kp_download','out_pdf']},
+ {id:'kp_version',kp:true,name:'KIPRIS · 통지 전 판본',desc:'출원번호 → 통지일 지정 → 청구항 복원 → TXT 저장',img:'claims',steps:['in_keyboard','kp_version','out_txt']},
+ {id:'kp_claims',kp:true,name:'KIPRIS · 청구항 대조 준비',desc:'출원번호 → 공보 청구항 → 화면 확인',img:'claims',steps:['in_keyboard','kp_claims','out_screen']},
+ ...[['op','의견제출통지서','quality_notice'],['re','거절결정서','quality_rejection'],['ann','등록공보','quality_registration']].map(([product,label,review])=>({
+   id:'kp_'+product,kp:true,llm:true,name:'KIPRIS · '+label+' 진단',desc:'출원번호 → '+label+' 원문 → 추출문 검토 → AI 진단 초안',img:'review',
+   steps:['in_keyboard',{card:'kp_list',config:{product}},'kp_download','pdf_txt','gate',review,'out_screen']
+ })),
  {id:'translate',name:'LLM 번역',desc:'직접 입력 → 번역 → 화면 출력',img:'compose',llm:true,steps:[{card:'in_keyboard',config:{text:'업무 개선 사례를 다음 주 금요일까지 제출해 주시기 바랍니다.'}},'llm_translate','out_screen']},
  {id:'loop_polish',name:'문단별 문장 다듬기',desc:'문단마다 LLM 실행 → 결과 모아 보기',img:'conveyor',llm:true,steps:[{card:'in_keyboard',config:{text:'각 부서 담당자는 자료를 제출 바람.\n\n검토 결과는 다음 회의 때 공유할 예정임.'}},{card:'loop',config:{mode:'items',separator:'paragraph',maxItems:20},children:['llm_polish']},'out_screen']},
  {id:'patent_llm',name:'LLM 특허 검토',desc:'PDF → 청구항 → 기재불비 검토 → 확인',img:'claims',sample:'patent',llm:true,steps:['in_pdf','pdf_txt','claims','llm_review','gate','out_screen']},
@@ -262,7 +277,7 @@ function demoSourceErrors(nodes){
  }
  return errors;
 }
-const api={cards,byId,roleLabels,roleModes,samples,recipes,defaults,createNode,cloneNodes,sanitizePosition,sanitizeSketchbook,sourceKeys,sourceNodes,hasQualitySources,hasDemoSources,sampleForInput,isPracticeSources,clearPracticeSources,clearSourceData,demoSourceErrors,format:{none:'시작',any:'문서',pdf:'PDF',text:'TXT',csv:'CSV',hwpx:'HWPX',docx:'DOCX',end:'완료'}};
+const api={cards,byId,roleLabels,roleModes,samples,recipes,defaults,createNode,cloneNodes,sanitizePosition,sanitizeSketchbook,sourceKeys,sourceNodes,hasQualitySources,hasDemoSources,sampleForInput,isPracticeSources,clearPracticeSources,clearSourceData,demoSourceErrors,format:{kipris:'원문 목록',none:'시작',any:'문서',pdf:'PDF',text:'TXT',csv:'CSV',hwpx:'HWPX',docx:'DOCX',end:'완료'}};
 root.WC=api;
 if(typeof module==='object'&&module.exports)module.exports=api;
 })(typeof window!=='undefined'?window:globalThis);

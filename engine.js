@@ -340,6 +340,10 @@ async function run(card,prev,ctx={},node={card,config:{}},referenceSource=null,m
  if(!known(card))throw Error('미지원 카드: '+String(card));
  abort(ctx.signal);const cfg=config(node),s=prev?.text||'';
  const cfgErrors=cardConfigErrors(card,cfg);if(cfgErrors.length)throw Error(cfgErrors[0]);
+ if(card==='diagnostic_lookup'||card.startsWith('kp_')){
+  if(!root.WCKipris)throw Error('KIPRIS 모듈을 다시 불러오세요.');
+  return root.WCKipris.run(card,prev,cfg,ctx.signal);
+ }
  if(byId[card].cat==='입력'){
   let r;
   if(ctx.getInput)r=await ctx.getInput(byId[card].output,node);
@@ -404,6 +408,14 @@ async function run(card,prev,ctx={},node={card,config:{}},referenceSource=null,m
  case 'pdf_txt':case 'hwpx_txt':case 'docx_txt':{
   // Locally generated files contain rendered notices. Keep them separate on round-trip.
   if(prev.documentWarningsEmbedded&&prev.citations)return asText(s,prev.engine,{citations:prev.citations});
+  if(prev.kiprisDocument){
+   const source=await root.WCSources.extract(new File([prev.blob],prev.name,{type:'application/pdf'}),{type:'pdf',signal:ctx.signal});
+   const digits=source.text.replace(/[\s-]/g,'');
+   if(!digits.includes(prev.kiprisDocument.id)||(prev.kiprisDocument.serial&&!digits.includes(prev.kiprisDocument.serial))){
+    throw Error('추출문에서 출원번호 또는 발송번호를 확인할 수 없습니다. 원문 PDF를 별도 저장해 대조하세요.');
+   }
+   return withDocuments(asText(source.text,source.engine,{warnings:source.warnings,complete:source.complete,coverage:source.coverage,pages:source.pages,evidence:[evidenceSource(source)]}),{extractedDocument:source});
+  }
   const r=prev.extractedDocument||(card==='pdf_txt'?await root.WCPDF.extract(prev.blob,{allowNet:ctx.allowNet,signal:ctx.signal}):await root.WCDocuments.extract(prev.blob,{filename:prev.name||prev.filename||'input.'+prev.type,signal:ctx.signal}));
   abort(ctx.signal);checkedText(r.text);
   const source={...r,displayName:r.displayName||prev.name||prev.filename,sourceKind:r.sourceKind||prev.sourceKind||'user-file'};
